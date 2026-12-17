@@ -48,6 +48,7 @@ namespace CityDriver
         private float m_Yaw;
         private float m_RideHeight;
         private float m_NextReport;
+        private float m_NextBumpReport;
         private float m_MaxDrift;
         private float3 m_ReleasePosition;
         private float m_ReleasedAt;
@@ -273,13 +274,27 @@ namespace CityDriver
 
             if (!m_Fall.Airborne)
             {
+                float target = next.y;
+                next.y = math.lerp(m_Position.y, target, 1f - math.exp(-25f * dt));
+                if (math.abs(target - m_Position.y) > 0.15f && UnityEngine.Time.realtimeSinceStartup >= m_NextBumpReport)
+                {
+                    m_NextBumpReport = UnityEngine.Time.realtimeSinceStartup + 0.5f;
+                    Mod.Log.Info($"Bump: {target - m_Position.y:F2} m at {next} speed={m_Motor.Speed:F1} onRoad={onRoad}");
+                }
+
                 float half = math.max(1f, m_Spec.Length * 0.35f);
                 float front = m_Surface.Height(EntityManager, next + forward * half, out _);
                 float back = m_Surface.Height(EntityManager, next - forward * half, out _);
-                m_Pitch = math.clamp(math.atan2(front - back, 2f * half), -0.4f, 0.4f);
+                // A probe far off the ground under the car has found something else, such as the land below a bridge.
+                if (math.abs(front - ground + m_RideHeight) > half * 0.4f)
+                    front = ground - m_RideHeight;
+                if (math.abs(back - ground + m_RideHeight) > half * 0.4f)
+                    back = ground - m_RideHeight;
+                float pitch = math.clamp(math.atan2(front - back, 2f * half), -0.4f, 0.4f);
+                m_Pitch = math.lerp(m_Pitch, pitch, 1f - math.exp(-8f * dt));
             }
             var rotation = quaternion.Euler(-m_Pitch, m_Yaw, 0f);
-            var velocity = dt > 0f ? (next - m_Position) / dt : float3.zero;
+            var velocity = new float3(math.sin(m_Yaw), 0f, math.cos(m_Yaw)) * m_Motor.Speed;
 
             m_Position = next;
             m_Rotation = rotation;
@@ -292,7 +307,7 @@ namespace CityDriver
             hud.SpeedKmh = math.abs(m_Motor.Speed) * 3.6f;
             hud.Gear = m_Motor.Speed < -0.1f ? "R" : m_Motor.Speed > 0.1f || throttle != 0f ? "D" : "P";
             hud.Navigation = m_Navigator.Status;
-            hud.Route = m_Navigator.Points;
+            hud.Turns = m_Navigator.Turns;
             hud.View = m_Camera.activeCamera;
 
             if (UnityEngine.Time.realtimeSinceStartup >= m_NextReport)
@@ -354,6 +369,8 @@ namespace CityDriver
             m_Pitch = 0f;
             m_Motor.Reset(0f);
             m_Fall.Reset();
+            m_Rotation = quaternion.Euler(0f, m_Yaw, 0f);
+            NativeCar.WritePose(EntityManager, m_Car, m_Position, m_Rotation, float3.zero);
             Mod.Log.Info($"Recovered to road, {best:F0} m away");
         }
 

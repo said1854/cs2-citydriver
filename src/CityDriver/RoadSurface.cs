@@ -9,7 +9,10 @@ using Unity.Mathematics;
 
 namespace CityDriver
 {
-    /// <summary>Height of the ground under a point: the nearest road lane (so bridges work), else the terrain.</summary>
+    /// <summary>
+    /// Height of the ground under a point: road lanes (so bridges work), else sidewalks, else the terrain.
+    /// Nearby lanes are blended by distance so that the height changes smoothly from one to the next.
+    /// </summary>
     internal sealed class RoadSurface
     {
         private const float SearchRadius = 6f;
@@ -44,9 +47,7 @@ namespace CityDriver
             };
             tree.Iterate(ref collector);
 
-            float bestDistance = MaxLaneDistance;
-            float height = 0f;
-            onRoad = false;
+            float roadSum = 0f, roadWeight = 0f, walkSum = 0f, walkWeight = 0f;
             foreach (var net in found)
             {
                 if (!em.HasBuffer<Game.Net.SubLane>(net))
@@ -55,30 +56,41 @@ namespace CityDriver
                 foreach (var sub in em.GetBuffer<Game.Net.SubLane>(net, true))
                 {
                     var lane = sub.m_SubLane;
-                    if (!em.HasComponent<Curve>(lane)
-                        || !(em.HasComponent<Game.Net.CarLane>(lane) || em.HasComponent<Game.Net.ParkingLane>(lane)
-                             || em.HasComponent<Game.Net.PedestrianLane>(lane)))
+                    if (!em.HasComponent<Curve>(lane))
+                        continue;
+                    bool road = em.HasComponent<Game.Net.CarLane>(lane) || em.HasComponent<Game.Net.ParkingLane>(lane);
+                    if (!road && !em.HasComponent<Game.Net.PedestrianLane>(lane))
                         continue;
 
                     var curve = em.GetComponentData<Curve>(lane).m_Bezier;
                     float distance = MathUtils.Distance(curve.xz, position.xz, out float t);
-                    if (distance >= bestDistance)
+                    if (distance >= MaxLaneDistance)
                         continue;
 
                     float y = MathUtils.Position(curve, t).y;
                     if (math.abs(y - position.y) > MaxStep)
                         continue;
 
-                    bestDistance = distance;
-                    height = y;
-                    onRoad = true;
+                    float near = 1f - distance / MaxLaneDistance;
+                    float weight = near * near * near;
+                    if (road)
+                    {
+                        roadSum += y * weight;
+                        roadWeight += weight;
+                    }
+                    else
+                    {
+                        walkSum += y * weight;
+                        walkWeight += weight;
+                    }
                 }
             }
 
-            if (onRoad)
-                return height;
-
-            return TerrainHeight(position);
+            // Crosswalks lie across the road at kerb height, so sidewalks only count where there is no road.
+            onRoad = roadWeight > 0f || walkWeight > 0f;
+            if (roadWeight > 0f)
+                return roadSum / roadWeight;
+            return walkWeight > 0f ? walkSum / walkWeight : TerrainHeight(position);
         }
 
         private struct Collector : INativeQuadTreeIterator<Entity, QuadTreeBoundsXZ>, IUnsafeQuadTreeIterator<Entity, QuadTreeBoundsXZ>

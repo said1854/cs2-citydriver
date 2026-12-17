@@ -10,12 +10,24 @@ using Edge = Game.Net.Edge;
 
 namespace CityDriver
 {
+    /// <summary>A junction where the route turns: the points just before, at and after it.</summary>
+    internal struct Turn
+    {
+        public float3 Before;
+        public float3 Corner;
+        public float3 After;
+        public bool Right;
+        /// <summary>Index of the corner in the route points.</summary>
+        public int Index;
+    }
+
     /// <summary>Plans a route over the city's roads and says where to go next.</summary>
     internal sealed class Navigator
     {
         private const float ArriveDistance = 25f;
         private const float OffRouteDistance = 45f;
         private const float TurnAngle = 0.6f;
+        private const float ArrowLength = 14f;
 
         private readonly List<float3> m_Points = new List<float3>();
         private float3 m_Destination;
@@ -23,8 +35,10 @@ namespace CityDriver
 
         public bool Active { get; private set; }
 
-        /// <summary>Route points from the car onwards.</summary>
-        public IReadOnlyList<float3> Points => m_Points;
+        private readonly List<Turn> m_Turns = new List<Turn>();
+
+        /// <summary>The turns still ahead, nearest first.</summary>
+        public IReadOnlyList<Turn> Turns => m_Turns;
 
         public string Status { get; private set; }
 
@@ -33,6 +47,7 @@ namespace CityDriver
             Active = false;
             Status = null;
             m_Points.Clear();
+            m_Turns.Clear();
         }
 
         /// <summary>The route is planned on the next update, from wherever the car is then.</summary>
@@ -41,6 +56,7 @@ namespace CityDriver
             m_Destination = position;
             m_NextPlan = 0f;
             m_Points.Clear();
+            m_Turns.Clear();
             Status = null;
             Active = true;
         }
@@ -72,6 +88,15 @@ namespace CityDriver
                 }
             }
             m_Points.RemoveRange(0, nearest);
+            for (int i = m_Turns.Count - 1; i >= 0; i--)
+            {
+                var turn = m_Turns[i];
+                turn.Index -= nearest;
+                if (turn.Index < 0)
+                    m_Turns.RemoveAt(i);
+                else
+                    m_Turns[i] = turn;
+            }
 
             if (nearestDistance > OffRouteDistance && now >= m_NextPlan)
             {
@@ -88,27 +113,59 @@ namespace CityDriver
                 return $"No road route. Destination {Distance(math.distance(car.xz, m_Destination.xz))} away";
 
             float total = math.distance(car.xz, m_Points[0].xz);
-            float turnAt = -1f;
-            string turn = null;
+            float turnAt = 0f;
             for (int i = 1; i < m_Points.Count; i++)
             {
                 total += math.distance(m_Points[i - 1].xz, m_Points[i].xz);
-                if (turn != null || i < 2 || i + 2 >= m_Points.Count)
-                    continue;
-
-                float2 before = math.normalizesafe(m_Points[i].xz - m_Points[i - 2].xz);
-                float2 after = math.normalizesafe(m_Points[i + 2].xz - m_Points[i].xz);
-                // Positive is to the right (x east, z north).
-                float angle = math.atan2(before.y * after.x - before.x * after.y, math.dot(before, after));
-                if (math.abs(angle) > TurnAngle)
-                {
-                    turn = angle > 0f ? "right" : "left";
+                if (m_Turns.Count > 0 && i == m_Turns[0].Index)
                     turnAt = total;
-                }
             }
 
-            string next = turn == null ? "Continue" : $"Turn {turn} in {Distance(turnAt)}";
+            string next = m_Turns.Count == 0
+                ? "Continue"
+                : $"Turn {(m_Turns[0].Right ? "right" : "left")} in {Distance(turnAt)}";
             return $"{next}. {Distance(total)} to go";
+        }
+
+        /// <summary>The point about this far along the route from a point; negative goes back.</summary>
+        private float3 Along(int index, float metres)
+        {
+            int step = metres < 0f ? -1 : 1;
+            float left = math.abs(metres);
+            var at = m_Points[index];
+            for (int i = index + step; i >= 0 && i < m_Points.Count; i += step)
+            {
+                float length = math.distance(at.xz, m_Points[i].xz);
+                if (length >= left)
+                    return math.lerp(at, m_Points[i], left / math.max(length, 0.001f));
+                left -= length;
+                at = m_Points[i];
+            }
+            return at;
+        }
+
+        private void AddTurn(int index)
+        {
+            var turn = new Turn
+            {
+                Before = Along(index, -ArrowLength),
+                Corner = m_Points[index],
+                After = Along(index, ArrowLength),
+                Index = index,
+            };
+            float2 before = math.normalizesafe(turn.Corner.xz - turn.Before.xz);
+            float2 after = math.normalizesafe(turn.After.xz - turn.Corner.xz);
+            // Positive is to the right (x east, z north).
+            float angle = math.atan2(before.y * after.x - before.x * after.y, math.dot(before, after));
+            if (math.abs(angle) <= TurnAngle)
+                return;
+            // Two junctions close together show one arrow.
+            if (m_Turns.Count > 0
+                && math.distance(m_Turns[m_Turns.Count - 1].Corner.xz, turn.Corner.xz) < ArrowLength * 2f)
+                return;
+
+            turn.Right = angle > 0f;
+            m_Turns.Add(turn);
         }
 
         private static string Distance(float metres) =>
@@ -117,6 +174,7 @@ namespace CityDriver
         private void Plan(EntityManager em, EntityQuery roads, float3 from)
         {
             m_Points.Clear();
+            m_Turns.Clear();
             using var edges = roads.ToEntityArray(Allocator.Temp);
             var ids = new Dictionary<Entity, int>();
             var positions = new List<float3>();
@@ -174,10 +232,13 @@ namespace CityDriver
             }
 
             int at = start;
+            var junctions = new List<int>();
             foreach (int index in route)
             {
                 bool forward = links[index].From == at;
                 int steps = math.clamp((int)(links[index].Length / 8f), 1, 100);
+                if (m_Points.Count > 0)
+                    junctions.Add(m_Points.Count);
                 for (int i = 0; i <= steps; i++)
                 {
                     float t = i / (float)steps;
@@ -186,7 +247,9 @@ namespace CityDriver
                 at = forward ? links[index].To : links[index].From;
             }
             m_Points.Add(m_Destination);
-            Mod.Log.Info($"Navigation: {route.Count} of {links.Count} roads, {m_Points.Count} points");
+            foreach (int junction in junctions)
+                AddTurn(junction);
+            Mod.Log.Info($"Navigation: {route.Count} of {links.Count} roads, {m_Points.Count} points, {m_Turns.Count} turns");
         }
 
         private static int Closer(List<float3> positions, RoadLink link, float3 point) =>
