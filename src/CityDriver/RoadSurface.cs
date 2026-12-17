@@ -25,6 +25,12 @@ namespace CityDriver
             m_Search = world.GetOrCreateSystemManaged<Game.Net.SearchSystem>();
         }
 
+        public float TerrainHeight(float3 position)
+        {
+            var terrain = m_Terrain.GetHeightData();
+            return TerrainUtils.SampleHeight(ref terrain, position);
+        }
+
         public float Height(EntityManager em, float3 position, out bool onRoad)
         {
             var tree = m_Search.GetNetSearchTree(true, out var dependencies);
@@ -72,8 +78,7 @@ namespace CityDriver
             if (onRoad)
                 return height;
 
-            var terrain = m_Terrain.GetHeightData();
-            return TerrainUtils.SampleHeight(ref terrain, position);
+            return TerrainHeight(position);
         }
 
         private struct Collector : INativeQuadTreeIterator<Entity, QuadTreeBoundsXZ>, IUnsafeQuadTreeIterator<Entity, QuadTreeBoundsXZ>

@@ -26,10 +26,18 @@ namespace CityDriver
         [SettingsUISlider(min = MinTopSpeed, max = MaxTopSpeed, step = TopSpeedStep, unit = Unit.kInteger)]
         public int TopSpeedKmh { get; set; }
 
+        public bool Miles { get; set; }
+
+        /// <summary>Last used camera view; changed while driving, so not listed under Options.</summary>
+        [SettingsUIHidden]
+        public int CameraView { get; set; }
+
         public override void SetDefaults()
         {
             SteeringSensitivity = 80;
             TopSpeedKmh = 140;
+            Miles = false;
+            CameraView = 0;
         }
 
         public void Register(IMod mod)
@@ -55,6 +63,8 @@ namespace CityDriver
                     { m_Settings.GetOptionDescLocaleID(nameof(SteeringSensitivity)), "How fast and how far the wheels turn." },
                     { m_Settings.GetOptionLabelLocaleID(nameof(TopSpeedKmh)), "Top speed (km/h)" },
                     { m_Settings.GetOptionDescLocaleID(nameof(TopSpeedKmh)), "Highest speed of the car you drive." },
+                    { m_Settings.GetOptionLabelLocaleID(nameof(Miles)), "Speedometer in mph" },
+                    { m_Settings.GetOptionDescLocaleID(nameof(Miles)), "Show miles per hour instead of km/h." },
                 };
             }
 

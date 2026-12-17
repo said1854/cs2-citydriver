@@ -10,15 +10,18 @@ namespace CityDriver
     {
         private string m_Text;
         private float m_HideAt;
+        private readonly Speedometer m_Speedometer = new Speedometer();
 
         public bool Driving;
         public float SpeedKmh;
+        public string Gear;
         public IReadOnlyList<float3> Route;
         public string Navigation;
         public Camera View;
 
-        public Action NavigateClicked;
         public Action StopClicked;
+        public Action ViewClicked;
+        public Action RecoverClicked;
 
         public void Show(string text, float seconds)
         {
@@ -46,12 +49,14 @@ namespace CityDriver
             if (Navigation != null)
                 GUI.Box(new Rect(middle - 200f, 115f, 400f, 30f), Navigation);
 
-            float x = Screen.width - 290f, y = Screen.height / 2f - 100f;
-            GUI.Box(new Rect(x, y, 270f, 200f), $"{SpeedKmh:F0} km/h");
+            m_Speedometer.Draw(SpeedKmh, settings.TopSpeedKmh, settings.Miles, Gear);
+
+            float x = Screen.width - 290f, y = Screen.height / 2f - 190f;
+            GUI.Box(new Rect(x, y, 270f, 270f), "CityDriver");
 
             int steering = Stepper(x, y + 30f, $"Steering {settings.SteeringSensitivity}%", settings.SteeringSensitivity,
                 Settings.SteeringStep, Settings.MinSteering, Settings.MaxSteering);
-            int top = Stepper(x, y + 60f, $"Top speed {settings.TopSpeedKmh}", settings.TopSpeedKmh,
+            int top = Stepper(x, y + 60f, $"Top speed {settings.TopSpeedKmh} km/h", settings.TopSpeedKmh,
                 Settings.TopSpeedStep, Settings.MinTopSpeed, Settings.MaxTopSpeed);
             if (steering != settings.SteeringSensitivity || top != settings.TopSpeedKmh)
             {
@@ -60,11 +65,15 @@ namespace CityDriver
                 settings.ApplyAndSave();
             }
 
-            if (GUI.Button(new Rect(x + 10f, y + 95f, 250f, 26f), "Navigate to clicked place (N)"))
-                NavigateClicked?.Invoke();
-            if (GUI.Button(new Rect(x + 10f, y + 125f, 250f, 26f), "Stop navigation"))
+            if (GUI.Button(new Rect(x + 10f, y + 95f, 250f, 26f), $"Camera: {(CameraView)settings.CameraView} (C)"))
+                ViewClicked?.Invoke();
+            if (GUI.Button(new Rect(x + 10f, y + 125f, 250f, 26f), "Back to road (R)"))
+                RecoverClicked?.Invoke();
+            if (GUI.Button(new Rect(x + 10f, y + 155f, 250f, 26f), "Stop navigation"))
                 StopClicked?.Invoke();
-            GUI.Label(new Rect(x + 10f, y + 155f, 250f, 44f), "W/S drive and brake, A/D steer\n[ and ] sensitivity, Ctrl+Shift+D leave");
+            GUI.Label(new Rect(x + 10f, y + 188f, 250f, 80f),
+                "W/S drive and brake, A/D steer\nRight mouse: look around\nN: navigate to mouse pointer\n" +
+                "Ctrl+Shift+D: leave");
         }
 
         private static int Stepper(float x, float y, string label, int value, int step, int min, int max)

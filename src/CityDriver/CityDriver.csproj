@@ -4,7 +4,7 @@
     <TargetFramework>net48</TargetFramework>
     <LangVersion>10.0</LangVersion>
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <Version>0.0.2</Version>
+    <Version>0.0.4</Version>
     <DebugType>portable</DebugType>
     <!-- Keep folder paths of the build machine out of the shipped files. -->
     <Deterministic>true</Deterministic>

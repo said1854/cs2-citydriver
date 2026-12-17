@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Colossal.Serialization.Entities;
 using CityDriver.Core;
+using Colossal.Mathematics;
 using Game;
 using Game.Common;
 using Game.Objects;
@@ -9,6 +10,7 @@ using Game.Prefabs;
 using Game.Rendering;
 using Game.SceneFlow;
 using Game.Serialization;
+using Game.Simulation;
 using Game.Tools;
 using Game.Vehicles;
 using Unity.Collections;
@@ -29,7 +31,7 @@ namespace CityDriver
         private readonly Navigator m_Navigator = new Navigator();
         private RoadSurface m_Surface;
         private EntityQuery m_Roads;
-        private Entity m_Clicked;
+        private SimulationSystem m_Simulation;
         private float m_PrefabMaxSpeed;
         private float m_Pitch;
         private ToolSystem m_Tools;
@@ -56,11 +58,14 @@ namespace CityDriver
         public float3 CarPosition => m_Position;
         public float CarYaw => m_Yaw;
         public float CarSpeed => m_Motor.Speed;
+        public float CarPitch => m_Pitch;
+        public float3 CarSize { get; private set; }
 
         protected override void OnCreate()
         {
             base.OnCreate();
             m_Surface = new RoadSurface(World);
+            m_Simulation = World.GetOrCreateSystemManaged<SimulationSystem>();
             m_Tools = World.GetOrCreateSystemManaged<ToolSystem>();
             m_Camera = World.GetOrCreateSystemManaged<CameraUpdateSystem>();
             m_Prefabs = World.GetOrCreateSystemManaged<PrefabSystem>();
@@ -92,8 +97,8 @@ namespace CityDriver
                 if (keyboard == null || GameManager.instance.gameMode != GameMode.Game)
                     return;
 
-                if (m_Tools.selected != Entity.Null && m_Tools.selected != m_Car)
-                    m_Clicked = m_Tools.selected;
+                if (keyboard.nKey.wasPressedThisFrame && !keyboard.ctrlKey.isPressed)
+                    Navigate();
 
                 // A key combination, to stay clear of other mods' shortcuts.
                 if (keyboard.ctrlKey.isPressed && keyboard.shiftKey.isPressed && keyboard.dKey.wasPressedThisFrame)
@@ -123,7 +128,6 @@ namespace CityDriver
             // The city is being replaced, so the entities are gone: only forget them.
             m_Car = Entity.Null;
             m_Released = Entity.Null;
-            m_Clicked = Entity.Null;
             m_Navigator.Clear();
             m_Hud?.Hide();
         }
@@ -180,6 +184,7 @@ namespace CityDriver
                 Braking = math.max(4f, data.m_Braking),
                 Length = geometry.m_Size.z,
             };
+            CarSize = geometry.m_Size;
 
             m_PrefabMaxSpeed = m_Spec.MaxSpeed;
             bool parked = EntityManager.HasComponent<ParkedCar>(car);
@@ -206,9 +211,6 @@ namespace CityDriver
             m_Motor.Reset(math.min(speed, TopSpeed()));
             m_Fall.Reset();
             m_Pitch = 0f;
-            // A car that was clicked to be driven is not a destination.
-            if (m_Clicked == car)
-                m_Clicked = Entity.Null;
             m_MaxDrift = 0f;
             m_NextReport = 0f;
         }
@@ -236,8 +238,11 @@ namespace CityDriver
                 ChangeSteering(-Settings.SteeringStep);
             if (keyboard.rightBracketKey.wasPressedThisFrame)
                 ChangeSteering(Settings.SteeringStep);
-            if (keyboard.nKey.wasPressedThisFrame)
-                Navigate();
+
+            if (keyboard.cKey.wasPressedThisFrame)
+                NextView();
+            if (keyboard.rKey.wasPressedThisFrame)
+                Recover();
 
             // Wheels in the air can neither push nor steer.
             if (m_Fall.Airborne)
@@ -285,6 +290,7 @@ namespace CityDriver
             var hud = Panel();
             hud.Driving = true;
             hud.SpeedKmh = math.abs(m_Motor.Speed) * 3.6f;
+            hud.Gear = m_Motor.Speed < -0.1f ? "R" : m_Motor.Speed > 0.1f || throttle != 0f ? "D" : "P";
             hud.Navigation = m_Navigator.Status;
             hud.Route = m_Navigator.Points;
             hud.View = m_Camera.activeCamera;
@@ -301,6 +307,56 @@ namespace CityDriver
 
         private float TopSpeed() => math.min(m_PrefabMaxSpeed, Mod.Settings.TopSpeedKmh / 3.6f);
 
+        private void NextView()
+        {
+            var settings = Mod.Settings;
+            settings.CameraView = (settings.CameraView + 1) % 4;
+            settings.ApplyAndSave();
+        }
+
+        /// <summary>Puts the car on the nearest road, upright and stopped.</summary>
+        private void Recover()
+        {
+            if (!Driving)
+                return;
+
+            float best = float.MaxValue;
+            var curve = default(Bezier4x3);
+            float at = 0f;
+            using (var roads = m_Roads.ToEntityArray(Allocator.Temp))
+            {
+                foreach (var road in roads)
+                {
+                    var candidate = EntityManager.GetComponentData<Game.Net.Curve>(road).m_Bezier;
+                    float distance = MathUtils.Distance(candidate.xz, m_Position.xz, out float t);
+                    if (distance < best)
+                    {
+                        best = distance;
+                        curve = candidate;
+                        at = t;
+                    }
+                }
+            }
+            if (best == float.MaxValue)
+            {
+                Show("There is no road to return to.", 3f);
+                return;
+            }
+
+            var spot = MathUtils.Position(curve, at);
+            var along = MathUtils.Tangent(curve, at);
+            var forward = new float2(math.sin(m_Yaw), math.cos(m_Yaw));
+            if (math.dot(along.xz, forward) < 0f)
+                along = -along;
+
+            m_Position = new float3(spot.x, spot.y + m_RideHeight, spot.z);
+            m_Yaw = math.atan2(along.x, along.z);
+            m_Pitch = 0f;
+            m_Motor.Reset(0f);
+            m_Fall.Reset();
+            Mod.Log.Info($"Recovered to road, {best:F0} m away");
+        }
+
         private void ChangeSteering(int change)
         {
             var settings = Mod.Settings;
@@ -309,14 +365,39 @@ namespace CityDriver
             settings.ApplyAndSave();
         }
 
+        /// <summary>Sets the destination to the spot on the ground under the mouse pointer.</summary>
         private void Navigate()
         {
-            if (!Driving)
+            var mouse = Mouse.current;
+            var view = m_Camera.activeCamera;
+            if (mouse == null || view == null || !TryPick(view.ScreenPointToRay(mouse.position.ReadValue()), out var spot))
+            {
+                Mod.Log.Info("Navigation: no ground under the mouse pointer");
+                Show("Point the mouse at the ground, then press N.", 4f);
                 return;
-            if (m_Navigator.SetDestination(EntityManager, m_Roads, m_Clicked, m_Position))
-                Mod.Log.Info($"Navigation: destination is entity {m_Clicked}");
-            else
-                Show("Click a building or a street first, then press N.", 4f);
+            }
+
+            m_Navigator.SetDestination(spot);
+            Mod.Log.Info($"Navigation: destination {spot}, driving={Driving}");
+            Show(Driving ? "Destination set" : "Destination set. Take a car with Ctrl+Shift+D.", 4f);
+        }
+
+        /// <summary>Follows the ray from the camera until it goes below the terrain.</summary>
+        private bool TryPick(UnityEngine.Ray ray, out float3 spot)
+        {
+            const float Step = 4f, Range = 12000f;
+            for (float at = 0f; at < Range; at += Step)
+            {
+                float3 point = ray.GetPoint(at);
+                float ground = m_Surface.TerrainHeight(point);
+                if (point.y <= ground)
+                {
+                    spot = new float3(point.x, ground, point.z);
+                    return true;
+                }
+            }
+            spot = default;
+            return false;
         }
 
         private void StopNavigation() => m_Navigator.Clear();
@@ -357,7 +438,14 @@ namespace CityDriver
             var position = EntityManager.GetComponentData<Transform>(m_Released).m_Position;
             Mod.Log.Info($"{delay:F0}s after release: moved {math.distance(position, m_ReleasePosition):F1} m, "
                          + $"parked={EntityManager.HasComponent<ParkedCar>(m_Released)} "
-                         + $"moving={EntityManager.HasComponent<Moving>(m_Released)}");
+                         + $"moving={EntityManager.HasComponent<Moving>(m_Released)} "
+                         + $"gameSpeed={m_Simulation.selectedSpeed}"
+                         + (EntityManager.HasComponent<Game.Pathfind.PathOwner>(m_Released)
+                             ? $" path={EntityManager.GetComponentData<Game.Pathfind.PathOwner>(m_Released).m_State}"
+                             : "")
+                         + (EntityManager.HasComponent<Game.Common.Target>(m_Released)
+                             ? $" target={EntityManager.GetComponentData<Game.Common.Target>(m_Released).m_Target}"
+                             : ""));
         }
 
         /// <summary>Cars with trailers and bicycles are not handled yet.</summary>
@@ -414,8 +502,9 @@ namespace CityDriver
             if (m_Hud == null)
             {
                 m_Hud = new UnityEngine.GameObject("CityDriver.Hud").AddComponent<Hud>();
-                m_Hud.NavigateClicked = Navigate;
                 m_Hud.StopClicked = StopNavigation;
+                m_Hud.ViewClicked = NextView;
+                m_Hud.RecoverClicked = Recover;
             }
             return m_Hud;
         }

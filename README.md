@@ -11,12 +11,16 @@ Click a car in a loaded city, then press **Ctrl+Shift+D**. Without a clicked car
 | W / S | Accelerate / brake and reverse |
 | A / D | Steer |
 | [ / ] | Steering sensitivity down / up |
-| N | Navigate to the clicked building or street |
+| C | Next camera view: near, far, hood, top |
+| Right mouse (hold) | Look around |
+| R | Back to the nearest road |
+| N | Navigate to the spot under the mouse pointer (also before taking a car) |
 | Ctrl+Shift+D | Leave the car |
 
-Steering sensitivity and top speed are also on the on-screen panel and under Options.
+Steering sensitivity and top speed are also on the on-screen panel and under Options, where the
+speedometer can be switched to mph.
 
-Not yet supported: collisions, trailers, bicycles, mouse camera, gamepad. Navigation ignores one-way roads.
+Not yet supported: collisions, trailers, bicycles, gamepad. Navigation ignores one-way roads.
 
 ## Building
 
@@ -33,7 +37,7 @@ For a game installed elsewhere, set the `Cs2ManagedPath` environment variable to
 
 ## Privacy
 
-The mod has no network or file access of its own, starts no programs and collects nothing. It saves two
+The mod has no network or file access of its own, starts no programs and collects nothing. It saves its
 options through the game's settings system, and writes a log to the game's log folder.
 
 See [NOTICE.md](NOTICE.md) for third-party code. This is an unofficial fan project.

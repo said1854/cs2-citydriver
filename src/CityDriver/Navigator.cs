@@ -3,12 +3,10 @@ using CityDriver.Core;
 using Colossal.Mathematics;
 using Game.Common;
 using Game.Net;
-using Game.Objects;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 using Edge = Game.Net.Edge;
-using Transform = Game.Objects.Transform;
 
 namespace CityDriver
 {
@@ -37,16 +35,14 @@ namespace CityDriver
             m_Points.Clear();
         }
 
-        /// <summary>Sets the destination to a clicked building, object, road or street.</summary>
-        public bool SetDestination(EntityManager em, EntityQuery roads, Entity target, float3 from)
+        /// <summary>The route is planned on the next update, from wherever the car is then.</summary>
+        public void SetDestination(float3 position)
         {
-            if (!TryGetPosition(em, target, out var position))
-                return false;
-
             m_Destination = position;
+            m_NextPlan = 0f;
+            m_Points.Clear();
+            Status = null;
             Active = true;
-            Plan(em, roads, from);
-            return true;
         }
 
         /// <summary>Call each frame while driving. now is in seconds.</summary>
@@ -198,28 +194,5 @@ namespace CityDriver
                 ? link.From
                 : link.To;
 
-        private static bool TryGetPosition(EntityManager em, Entity target, out float3 position)
-        {
-            position = default;
-            if (target == Entity.Null || !em.Exists(target) || em.HasComponent<Deleted>(target))
-                return false;
-
-            // A named street is a list of road pieces; take the middle one.
-            if (em.HasBuffer<AggregateElement>(target))
-            {
-                var parts = em.GetBuffer<AggregateElement>(target, true);
-                if (parts.Length == 0)
-                    return false;
-                target = parts[parts.Length / 2].m_Edge;
-            }
-
-            if (em.HasComponent<Transform>(target))
-                position = em.GetComponentData<Transform>(target).m_Position;
-            else if (em.HasComponent<Curve>(target))
-                position = MathUtils.Position(em.GetComponentData<Curve>(target).m_Bezier, 0.5f);
-            else
-                return false;
-            return true;
-        }
     }
 }
