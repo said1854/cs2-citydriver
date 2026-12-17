@@ -9,9 +9,13 @@ namespace CityDriver.Core
         public int From;
         public int To;
         public float Length;
+
+        /// <summary>Closed from From to To, or from To to From (one-way roads).</summary>
+        public bool NoForward;
+        public bool NoBackward;
     }
 
-    /// <summary>Shortest route over a road graph (A*). One-way rules are not considered.</summary>
+    /// <summary>Shortest route over a road graph (A*) that respects one-way roads.</summary>
     public static class RoutePlanner
     {
         /// <summary>
@@ -45,6 +49,8 @@ namespace CityDriver.Core
                 foreach (int index in out_)
                 {
                     var link = links[index];
+                    if (link.From == node ? link.NoForward : link.NoBackward)
+                        continue;
                     int next = link.From == node ? link.To : link.From;
                     float total = cost[node] + link.Length;
                     if (done.Contains(next) || (cost.TryGetValue(next, out float known) && known <= total))

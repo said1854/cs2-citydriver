@@ -49,6 +49,7 @@ namespace CityDriver
         private float m_RideHeight;
         private float m_NextReport;
         private float m_NextBumpReport;
+        private float m_NextMapRoads;
         private float m_MaxDrift;
         private float3 m_ReleasePosition;
         private float m_ReleasedAt;
@@ -60,6 +61,7 @@ namespace CityDriver
         public float CarYaw => m_Yaw;
         public float CarSpeed => m_Motor.Speed;
         public float CarPitch => m_Pitch;
+        internal Navigator Navigator => m_Navigator;
         public float3 CarSize { get; private set; }
 
         protected override void OnCreate()
@@ -276,7 +278,8 @@ namespace CityDriver
             {
                 float target = next.y;
                 next.y = math.lerp(m_Position.y, target, 1f - math.exp(-25f * dt));
-                if (math.abs(target - m_Position.y) > 0.15f && UnityEngine.Time.realtimeSinceStartup >= m_NextBumpReport)
+                // More than a steep slope would explain.
+                if (math.abs(target - m_Position.y) > 0.15f + 0.25f * math.abs(m_Motor.Speed) * dt && UnityEngine.Time.realtimeSinceStartup >= m_NextBumpReport)
                 {
                     m_NextBumpReport = UnityEngine.Time.realtimeSinceStartup + 0.5f;
                     Mod.Log.Info($"Bump: {target - m_Position.y:F2} m at {next} speed={m_Motor.Speed:F1} onRoad={onRoad}");
@@ -307,8 +310,16 @@ namespace CityDriver
             hud.SpeedKmh = math.abs(m_Motor.Speed) * 3.6f;
             hud.Gear = m_Motor.Speed < -0.1f ? "R" : m_Motor.Speed > 0.1f || throttle != 0f ? "D" : "P";
             hud.Navigation = m_Navigator.Status;
-            hud.Turns = m_Navigator.Turns;
-            hud.View = m_Camera.activeCamera;
+            hud.CarPosition = m_Position;
+            hud.CarYaw = m_Yaw;
+            hud.Route = m_Navigator.Active ? m_Navigator.Points : null;
+            hud.Destination = m_Navigator.Active ? m_Navigator.Destination : (float3?)null;
+            hud.MapMetres = 180f + math.abs(m_Motor.Speed) * 4f;
+            if (UnityEngine.Time.realtimeSinceStartup >= m_NextMapRoads)
+            {
+                m_NextMapRoads = UnityEngine.Time.realtimeSinceStartup + 1f;
+                CollectMapRoads(hud.Map.Roads);
+            }
 
             if (UnityEngine.Time.realtimeSinceStartup >= m_NextReport)
             {
@@ -317,6 +328,29 @@ namespace CityDriver
                              + $"airborne={m_Fall.Airborne} drift={m_MaxDrift:F3} "
                              + $"steering={Mod.Settings.SteeringSensitivity} top={Mod.Settings.TopSpeedKmh}");
                 m_MaxDrift = 0f;
+            }
+        }
+
+        /// <summary>Road centre lines around the car, for the map.</summary>
+        private void CollectMapRoads(System.Collections.Generic.List<float4> lines)
+        {
+            const float Reach = 650f;
+            const int Pieces = 6;
+            lines.Clear();
+            using var roads = m_Roads.ToEntityArray(Allocator.Temp);
+            foreach (var road in roads)
+            {
+                var curve = EntityManager.GetComponentData<Game.Net.Curve>(road);
+                if (math.distance(curve.m_Bezier.a.xz, m_Position.xz) > Reach + curve.m_Length)
+                    continue;
+
+                var from = curve.m_Bezier.a.xz;
+                for (int i = 1; i <= Pieces; i++)
+                {
+                    var to = MathUtils.Position(curve.m_Bezier, i / (float)Pieces).xz;
+                    lines.Add(new float4(from, to));
+                    from = to;
+                }
             }
         }
 

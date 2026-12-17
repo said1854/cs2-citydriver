@@ -26,7 +26,7 @@ namespace CityDriver
     {
         private const float ArriveDistance = 25f;
         private const float OffRouteDistance = 45f;
-        private const float TurnAngle = 0.6f;
+        private const float TurnAngle = 0.5f;
         private const float ArrowLength = 14f;
 
         private readonly List<float3> m_Points = new List<float3>();
@@ -37,10 +37,15 @@ namespace CityDriver
 
         private readonly List<Turn> m_Turns = new List<Turn>();
 
+        /// <summary>Route points from the car onwards.</summary>
+        public IReadOnlyList<float3> Points => m_Points;
+
         /// <summary>The turns still ahead, nearest first.</summary>
         public IReadOnlyList<Turn> Turns => m_Turns;
 
         public string Status { get; private set; }
+
+        public float3 Destination => m_Destination;
 
         public void Clear()
         {
@@ -182,6 +187,8 @@ namespace CityDriver
             var curves = new List<Bezier4x3>(edges.Length);
             int startLink = -1, goalLink = -1;
             float startDistance = float.MaxValue, goalDistance = float.MaxValue;
+            float startAt = 0f;
+            int oneWay = 0;
 
             int Node(Entity node, float3 position)
             {
@@ -197,12 +204,16 @@ namespace CityDriver
             {
                 var edge = em.GetComponentData<Edge>(entity);
                 var curve = em.GetComponentData<Curve>(entity);
-                links.Add(new RoadLink
+                var link = new RoadLink
                 {
                     From = Node(edge.m_Start, curve.m_Bezier.a),
                     To = Node(edge.m_End, curve.m_Bezier.d),
                     Length = curve.m_Length,
-                });
+                };
+                SetDirections(em, entity, curve.m_Bezier, ref link);
+                if (link.NoForward || link.NoBackward)
+                    oneWay++;
+                links.Add(link);
                 curves.Add(curve.m_Bezier);
 
                 float toCar = MathUtils.Distance(curve.m_Bezier.xz, from.xz, out float t);
@@ -210,6 +221,7 @@ namespace CityDriver
                 if (toCar < startDistance)
                 {
                     startDistance = toCar;
+                    startAt = t;
                     startLink = links.Count - 1;
                 }
                 float toGoal = MathUtils.Distance(curve.m_Bezier.xz, m_Destination.xz, out _);
@@ -222,9 +234,31 @@ namespace CityDriver
             if (startLink < 0)
                 return;
 
-            int start = Closer(positions, links[startLink], from);
+            // Start where the car is, not at a junction: split its road there into two halves.
+            int start = positions.Count;
+            var road = links[startLink];
+            var shape = curves[startLink];
+            positions.Add(MathUtils.Position(shape, startAt));
+            links.Add(new RoadLink { From = road.From, To = start, Length = road.Length * startAt,
+                NoForward = road.NoForward, NoBackward = road.NoBackward });
+            curves.Add(MathUtils.Cut(shape, new float2(0f, startAt)));
+            links.Add(new RoadLink { From = start, To = road.To, Length = road.Length * (1f - startAt),
+                NoForward = road.NoForward, NoBackward = road.NoBackward });
+            curves.Add(MathUtils.Cut(shape, new float2(startAt, 1f)));
             int goal = Closer(positions, links[goalLink], m_Destination);
             var route = RoutePlanner.Find(links, start, goal, n => math.distance(positions[n].xz, positions[goal].xz));
+            if (route == null)
+            {
+                // Better a route that ignores one-way signs than none.
+                for (int i = 0; i < links.Count; i++)
+                {
+                    var link = links[i];
+                    link.NoForward = link.NoBackward = false;
+                    links[i] = link;
+                }
+                route = RoutePlanner.Find(links, start, goal, n => math.distance(positions[n].xz, positions[goal].xz));
+                Mod.Log.Info("Navigation: no route with one-way rules");
+            }
             if (route == null)
             {
                 Mod.Log.Info($"Navigation: no route over {links.Count} roads");
@@ -249,7 +283,33 @@ namespace CityDriver
             m_Points.Add(m_Destination);
             foreach (int junction in junctions)
                 AddTurn(junction);
-            Mod.Log.Info($"Navigation: {route.Count} of {links.Count} roads, {m_Points.Count} points, {m_Turns.Count} turns");
+            Mod.Log.Info($"Navigation: {route.Count} of {links.Count} roads, {m_Points.Count} points, {m_Turns.Count} turns, {oneWay} one-way roads");
+        }
+
+        /// <summary>Closes the direction that none of the road's driving lanes run in.</summary>
+        private static void SetDirections(EntityManager em, Entity road, Bezier4x3 centre, ref RoadLink link)
+        {
+            if (!em.HasBuffer<Game.Net.SubLane>(road))
+                return;
+
+            bool forward = false, backward = false;
+            foreach (var sub in em.GetBuffer<Game.Net.SubLane>(road, true))
+            {
+                var lane = sub.m_SubLane;
+                if (!em.HasComponent<Game.Net.CarLane>(lane) || !em.HasComponent<Game.Net.EdgeLane>(lane)
+                    || !em.HasComponent<Curve>(lane))
+                    continue;
+
+                var curve = em.GetComponentData<Curve>(lane).m_Bezier;
+                MathUtils.Distance(centre.xz, MathUtils.Position(curve, 0.5f).xz, out float t);
+                if (math.dot(MathUtils.Tangent(curve, 0.5f).xz, MathUtils.Tangent(centre, t).xz) >= 0f)
+                    forward = true;
+                else
+                    backward = true;
+            }
+
+            link.NoForward = backward && !forward;
+            link.NoBackward = forward && !backward;
         }
 
         private static int Closer(List<float3> positions, RoadLink link, float3 point) =>

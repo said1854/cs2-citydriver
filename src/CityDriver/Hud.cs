@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
+using Unity.Mathematics;
 using UnityEngine;
 
 namespace CityDriver
 {
-    /// <summary>Messages, the driving panel and the turn arrows.</summary>
+    /// <summary>Messages, the driving panel, the map and the speedometer.</summary>
     internal sealed class Hud : MonoBehaviour
     {
         private string m_Text;
@@ -14,9 +15,13 @@ namespace CityDriver
         public bool Driving;
         public float SpeedKmh;
         public string Gear;
-        public IReadOnlyList<Turn> Turns;
+        public IReadOnlyList<float3> Route;
+        public float3 CarPosition;
+        public float CarYaw;
+        public float3? Destination;
+        public float MapMetres = 200f;
+        public readonly MiniMap Map = new MiniMap();
         public string Navigation;
-        public Camera View;
 
         public Action StopClicked;
         public Action ViewClicked;
@@ -44,7 +49,7 @@ namespace CityDriver
             if (!Driving || settings == null)
                 return;
 
-            DrawTurns();
+            Map.Draw(CarPosition, CarYaw, MapMetres, Route, Destination);
             if (Navigation != null)
                 GUI.Box(new Rect(middle - 200f, 115f, 400f, 30f), Navigation);
 
@@ -83,52 +88,6 @@ namespace CityDriver
             if (GUI.Button(new Rect(x + 220f, y, 40f, 26f), "+"))
                 value += step;
             return Mathf.Clamp(value, min, max);
-        }
-
-        /// <summary>A bent arrow lying on the road at each turn coming up.</summary>
-        private void DrawTurns()
-        {
-            if (Turns == null || View == null || Event.current.type != EventType.Repaint)
-                return;
-
-            var colour = GUI.color;
-            foreach (var turn in Turns)
-            {
-                var corner = (Vector3)turn.Corner + Vector3.up * 0.6f;
-                if (Vector3.Distance(View.transform.position, corner) > 350f)
-                    continue;
-
-                var tail = (Vector3)turn.Before + Vector3.up * 0.6f;
-                var tip = (Vector3)turn.After + Vector3.up * 0.6f;
-                var forward = (tip - corner).normalized;
-                var side = Vector3.Cross(Vector3.up, forward);
-
-                GUI.color = new Color(0.1f, 0.65f, 1f, 0.95f);
-                Segment(tail, corner);
-                Segment(corner, tip);
-                Segment(tip, tip - forward * 6f + side * 4f);
-                Segment(tip, tip - forward * 6f - side * 4f);
-            }
-            GUI.color = colour;
-        }
-
-        /// <summary>A line between two points in the world, thicker when near.</summary>
-        private void Segment(Vector3 from, Vector3 to)
-        {
-            var a = View.WorldToScreenPoint(from);
-            var b = View.WorldToScreenPoint(to);
-            if (a.z <= 1f || b.z <= 1f)
-                return;
-
-            var start = new Vector2(a.x, Screen.height - a.y);
-            var line = new Vector2(b.x, Screen.height - b.y) - start;
-            float width = Mathf.Clamp(600f / ((a.z + b.z) / 2f), 3f, 18f);
-
-            var matrix = GUI.matrix;
-            GUIUtility.RotateAroundPivot(Mathf.Atan2(line.y, line.x) * Mathf.Rad2Deg, start);
-            GUI.DrawTexture(new Rect(start.x, start.y - width / 2f, line.magnitude + width / 2f, width),
-                Texture2D.whiteTexture);
-            GUI.matrix = matrix;
         }
     }
 }

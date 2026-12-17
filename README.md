@@ -17,10 +17,13 @@ Click a car in a loaded city, then press **Ctrl+Shift+D**. Without a clicked car
 | N | Navigate to the spot under the mouse pointer (also before taking a car) |
 | Ctrl+Shift+D | Leave the car |
 
+A round map at the top left shows the roads around you and the route. At each turn, arrows are painted
+on the road.
+
 Steering sensitivity and top speed are also on the on-screen panel and under Options, where the
 speedometer can be switched to mph.
 
-Not yet supported: collisions, trailers, bicycles, gamepad. Navigation ignores one-way roads.
+Not yet supported: collisions, trailers, bicycles, gamepad.
 
 ## Building
 

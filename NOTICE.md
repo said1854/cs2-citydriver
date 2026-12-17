@@ -1,6 +1,6 @@
 # Third-party notices
 
-Parts of `src/CityDriver/NativeCar.cs` and `src/CityDriver/ChaseCameraSystem.cs` are adapted from
+Parts of `src/CityDriver/NativeCar.cs`, `ChaseCameraSystem.cs` and `RouteOverlaySystem.cs` are adapted from
 [Drive the City II](https://github.com/michelbr84/DriveTheCityII), used under the MIT License.
 
 ```

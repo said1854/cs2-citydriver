@@ -20,6 +20,7 @@ namespace CityDriver
             Settings.Register(this);
             updateSystem.UpdateAt<DriveSystem>(SystemUpdatePhase.Modification1);
             updateSystem.UpdateBefore<ChaseCameraSystem, CameraUpdateSystem>(SystemUpdatePhase.PreCulling);
+            updateSystem.UpdateBefore<RouteOverlaySystem, OverlayRenderSystem>(SystemUpdatePhase.Rendering);
             updateSystem.UpdateBefore<PreSerialize<DriveSystem>>(SystemUpdatePhase.Serialize);
             updateSystem.UpdateAfter<AfterSaveSystem, WriteSystem>(SystemUpdatePhase.Serialize);
         }
