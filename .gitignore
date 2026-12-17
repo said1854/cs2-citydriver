@@ -1,0 +1,34 @@
+# Build output (embeds details of the machine that built it)
+bin/
+obj/
+build/
+TestResults/
+*.dll
+*.pdb
+*.zip
+
+# Editor and tool settings, personal to a machine
+.vs/
+.vscode/
+.idea/
+.claude/
+*.user
+*.suo
+
+# Local working notes
+PLAN.md
+
+# Logs, save games, crash dumps
+*.log
+*.cok
+*.dmp
+
+# Secrets: never commit credentials or signing keys
+.env
+.env.*
+*.key
+*.pem
+*.pfx
+*.snk
+*secret*
+*credential*

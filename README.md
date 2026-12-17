@@ -1,0 +1,39 @@
+# CityDriver
+
+A mod for Cities: Skylines II that lets you drive the cars in the city you built. Work in progress.
+
+## Playing
+
+Click a car in a loaded city, then press **Ctrl+Shift+D**. Without a clicked car, the nearest one is used.
+
+| Key | Action |
+|---|---|
+| W / S | Accelerate / brake and reverse |
+| A / D | Steer |
+| [ / ] | Steering sensitivity down / up |
+| N | Navigate to the clicked building or street |
+| Ctrl+Shift+D | Leave the car |
+
+Steering sensitivity and top speed are also on the on-screen panel and under Options.
+
+Not yet supported: collisions, trailers, bicycles, mouse camera, gamepad. Navigation ignores one-way roads.
+
+## Building
+
+Needs Windows, the game, and the .NET 10 SDK. The build references the DLLs of your game installation;
+none of them are part of this repository.
+
+```powershell
+tools\build.ps1            # build
+tools\security-check.ps1   # check the source, the DLL and the tracked files
+tools\build.ps1 -Deploy    # build and copy into the game's local Mods folder (game closed)
+```
+
+For a game installed elsewhere, set the `Cs2ManagedPath` environment variable to its `Cities2_Data\Managed` folder.
+
+## Privacy
+
+The mod has no network or file access of its own, starts no programs and collects nothing. It saves two
+options through the game's settings system, and writes a log to the game's log folder.
+
+See [NOTICE.md](NOTICE.md) for third-party code. This is an unofficial fan project.

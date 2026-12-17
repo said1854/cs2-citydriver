@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compiles against the DLLs of the installed game; none of them are copied or shipped. -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>10.0</LangVersion>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <Version>0.0.2</Version>
+    <DebugType>portable</DebugType>
+    <!-- Keep folder paths of the build machine out of the shipped files. -->
+    <Deterministic>true</Deterministic>
+    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\'))=/CityDriver/</PathMap>
+    <Cs2ManagedPath Condition="'$(Cs2ManagedPath)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Cities Skylines II\Cities2_Data\Managed</Cs2ManagedPath>
+
+    <!-- Use the game's Mono class libraries instead of the .NET Framework reference assemblies. -->
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <NoStdLib>true</NoStdLib>
+    <NoCompilerStandardLib>true</NoCompilerStandardLib>
+    <FrameworkPathOverride>$(Cs2ManagedPath)</FrameworkPathOverride>
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+    <ImplicitlyExpandDesignTimeFacades>false</ImplicitlyExpandDesignTimeFacades>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Handling logic, compiled into the single mod DLL. -->
+    <Compile Include="..\CityDriver.Core\*.cs" LinkBase="Core" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <GameDll Include="mscorlib;System;System.Core;netstandard;Game;Colossal.Core;Colossal.Logging;Colossal.IO.AssetDatabase;Unity.Entities;Unity.Collections;Unity.Mathematics;Unity.InputSystem;Colossal.Collections;Colossal.Mathematics;Cinemachine;Colossal.Localization;Colossal.UI.Binding;UnityEngine.TextRenderingModule;UnityEngine.CoreModule;UnityEngine.IMGUIModule" />
+    <Reference Include="@(GameDll)">
+      <HintPath>$(Cs2ManagedPath)\%(Identity).dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>
