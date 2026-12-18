@@ -94,6 +94,5 @@ This is an unofficial fan project, not affiliated with Paradox Interactive or Co
 	<Dependency Id="" />
 	<RequiredDLC Value="" />
 	<ChangeLog Value="First release." />
-	<!-- Add the GitHub link here once the repository is public. -->
-	<ExternalLink Type="" Url="" />
+	<ExternalLink Type="github" Url="https://github.com/said1854/cs2-citydriver" />
 </Publish>
