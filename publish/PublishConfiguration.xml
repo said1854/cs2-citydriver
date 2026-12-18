@@ -1,44 +1,78 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Draft. Run ModPublisher from the repository root, so that the paths below resolve. -->
+<!-- Run ModPublisher from the repository root, so that the paths below resolve. -->
 <Publish>
-	<!-- Empty for the first upload. Put the returned ID here for later versions. -->
-	<ModId Value="" />
+	<!-- The published mod. Keep it: later versions are uploaded to this ID. -->
+	<ModId Value="172768" />
 	<DisplayName Value="CityDriver" />
 	<ShortDescription Value="Drive the cars of your own city: pick any car on the road, take the wheel and explore, with a minimap, navigation and six camera views." />
 	<LongDescription>
 # Drive the city you built
 
-Click **Drive a car**, then click any car in your city and take the wheel. You drive a real car from your traffic, and when you leave it, the game takes it back.
+You have planned every street. Now drive them. Click **Drive a car**, then click any car in your city and take the wheel. It is a real car from your traffic, and when you leave it, the game takes it back.
 
-## Features
+## Getting started
 
-- Drive cars, vans and trucks, whether moving or parked
-- Six camera views, from the driver's seat to high overhead, plus free look with the right mouse button
-- Speedometer in km/h or mph, with the road's speed limit
-- Street, district, time of day and weather while you drive
-- Round minimap with the roads around you
-- Navigation: press **N**, click a place on the map, and follow the route on the minimap and the arrow signs floating over each turn
-- Adjustable steering sensitivity and top speed
-- Back to the road with one key if you get stuck
-- Ghost mode (default) or solid mode, where you crash into vehicles and buildings
+1. Open a city and press **Ctrl+Shift+D**, or click **Drive a car** on the left.
+2. Click the car you want, parked or moving. **Space** pauses traffic if you need time to aim.
+3. Drive with **W A S D** or the arrow keys.
+4. Press **H** at any time to see every key.
+
+## Driving
+
+- Drive the cars, vans and trucks you find in your own city, on roads, bridges and slopes
+- **Ghost mode** (default): pass through everything and explore freely
+- **Solid mode**: crash into vehicles and buildings
+- Working turn signals on your car, which switch off after the turn
+- Stuck somewhere? One key puts you back on the nearest road
+- Saving your city while driving is handled: the car is saved as normal traffic
+
+## Navigation
+
+- Press **N** and click anywhere on the map to set a destination
+- Move the map with **WASD** or by dragging with the right mouse button, and zoom with the scroll wheel
+- A **You are here** marker shows your car, and points back to it when you move away
+- A card at the top says what to do next, with the distance and the street name
+- Signs and arrows float over the junction where you turn
+- Motorway exits and loop ramps get their own advice: **Keep right**, **Loop left** and so on
+- One-way streets are respected, and the route is planned again if you leave it
+
+## On screen
+
+- Speedometer in km/h or mph, with the gear
+- The road's speed limit, which turns red when you are over it
+- Street, district, time of day, temperature and weather
+- Round minimap with your route, which zooms out as you speed up
+- A side panel for steering, top speed, camera and mode, which you can hide
+
+## Six camera views
+
+In car, hood, close, near, far and top. Hold the right mouse button to look around.
 
 ## Controls
 
-- **Ctrl+Shift+D** - choose a car to drive, or leave the one you are in
-- **W / S** - accelerate, brake and reverse
-- **A / D** - steer
-- **[ / ]** - steering sensitivity
-- **Q / E** - turn signals
-- **G** - ghost or solid mode
-- **H** - help; **P** - hide the side panel
-- **C** - next camera view
-- **Right mouse (hold)** - look around
-- **R** - back to the nearest road
-- **N** - choose a destination, then click to set it (WASD or right-drag moves the map)
+- **Ctrl+Shift+D**: Choose a car, or get out of the one you are in
+- **W / S**: Accelerate, brake and reverse
+- **A / D**: Steer
+- **Q / E**: Turn signals
+- **N**: Set a destination
+- **C**: Next camera view
+- **Right mouse (hold)**: Look around
+- **G**: Ghost or solid mode
+- **R**: Back to the nearest road
+- **[ and ]**: Steering sensitivity
+- **P**: Show or hide the side panel
+- **H**: Help
+- **Backspace**: Cancel choosing a car or a destination
 
-## Not yet supported
+## Options
 
-Trailers, bicycles and gamepads. Trees and street furniture are not solid, and traffic does not steer around you.
+Under the game's **Options**: steering sensitivity, top speed (60 to 240 km/h), mph, and solid mode.
+
+## Good to know
+
+- Vehicles with trailers, bicycles and gamepads are not supported yet
+- Trees and street furniture are not solid, and traffic does not steer around you
+- The mod's own screens are in English
 
 ## Privacy
 
