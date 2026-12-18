@@ -27,7 +27,10 @@ $personal += '[A-Za-z]:\\Users\\'
 Push-Location $root
 try {
     git ls-files --cached --others --exclude-standard | ForEach-Object {
-        if (Select-String -LiteralPath $_ -Pattern ($personal -join '|') -Quiet) { $problems += "file names this user or machine: $_" }
+        $lines = Get-Content -LiteralPath $_
+        # The licence's copyright line names its holder on purpose.
+        if ($_ -eq 'LICENSE') { $lines = $lines | Where-Object { $_ -notmatch '^Copyright \(c\) ' } }
+        if ($lines -match ($personal -join '|')) { $problems += "file names this user or machine: $_" }
     }
 } finally { Pop-Location }
 
