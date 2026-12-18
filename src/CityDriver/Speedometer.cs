@@ -4,7 +4,7 @@ using UnityEngine;
 namespace CityDriver
 {
     /// <summary>
-    /// A round gauge at the lower right: a lit arc and needle for the speed, the speed in figures and the gear.
+    /// A round gauge at the lower left: a lit arc and needle for the speed, the speed in figures and the gear.
     /// Its pictures are painted in code, so the mod ships no image files.
     /// </summary>
     internal sealed class Speedometer
@@ -33,6 +33,11 @@ namespace CityDriver
         private float m_Shown;
         private float m_Last;
 
+        /// <summary>
+        /// Lower left: the game shows its messages at the lower right, where the gauge would cover them.
+        /// </summary>
+        public static Vector2 Centre(float scale) => new Vector2(150f * scale, Screen.height - 260f * scale);
+
         public void Draw(float kmh, float topKmh, bool miles, string gear)
         {
             if (Event.current.type != EventType.Repaint)
@@ -54,7 +59,7 @@ namespace CityDriver
             float scale = math.max(0.75f, Screen.height / 1080f);
             float size = 240f * scale;
             float radius = size / 2f;
-            var centre = new Vector2(Screen.width - radius - 30f * scale, Screen.height - radius - 140f * scale);
+            var centre = Centre(scale);
             var whole = new Rect(centre.x - radius, centre.y - radius, size, size);
             var colour = GUI.color;
 
@@ -226,7 +231,7 @@ namespace CityDriver
         }
 
         /// <summary>Makes a texture from a colour per pixel; x and y count from the top left.</summary>
-        private static Texture2D Paint(int width, int height, System.Func<float, float, Color> colour)
+        internal static Texture2D Paint(int width, int height, System.Func<float, float, Color> colour)
         {
             var pixels = new Color32[width * height];
             for (int y = 0; y < height; y++)

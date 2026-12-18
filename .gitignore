@@ -32,3 +32,6 @@ PLAN.md
 *.snk
 *secret*
 *credential*
+
+# Raw screenshots; the upload copies live in publish/
+/Screenshot*.png

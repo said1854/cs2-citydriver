@@ -27,6 +27,12 @@ namespace CityDriver.Core
 
         public float Speed { get; private set; }
 
+        /// <summary>Throws the car back from something it ran into, keeping part of the speed.</summary>
+        public void Bounce(float keep) => Speed = -Speed * keep;
+
+        /// <summary>Where the steering is now, from -1 (left) to 1 (right).</summary>
+        public float Steer => m_Steer;
+
         /// <summary>1 is normal; lower turns the wheel more slowly and less far.</summary>
         public float Sensitivity { get; set; } = 1f;
 

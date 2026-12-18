@@ -4,26 +4,32 @@ A mod for Cities: Skylines II that lets you drive the cars in the city you built
 
 ## Playing
 
-Click a car in a loaded city, then press **Ctrl+Shift+D**. Without a clicked car, the nearest one is used.
+In a loaded city, click the **Drive a car** button on the left (or press **Ctrl+Shift+D**), then click the car
+you want. A ring marks the car under the mouse.
 
 | Key | Action |
 |---|---|
 | W / S | Accelerate / brake and reverse |
 | A / D | Steer |
 | [ / ] | Steering sensitivity down / up |
-| C | Next camera view: near, far, hood, top |
+| Q / E | Left / right turn signal |
+| G | Ghost mode (default, pass through everything) or solid mode (crash into vehicles and buildings) |
+| H / P | Show or hide the help window / the side panel |
+| C | Next camera view: in car, hood, close, near, far, top |
 | Right mouse (hold) | Look around |
 | R | Back to the nearest road |
-| N | Navigate to the spot under the mouse pointer (also before taking a car) |
-| Ctrl+Shift+D | Leave the car |
+| N | Choose a destination: a marker follows the mouse; click to set it; WASD or right-drag moves the map, scroll zooms, Backspace cancels |
+| Ctrl+Shift+D | Choose a car; while driving, leave it |
 
-A round map at the top left shows the roads around you and the route. At each turn, arrows are painted
-on the road.
+A round map at the top left shows the roads around you and the route. At each turn, arrow signs float
+over the junction.
+
+Above the speedometer are the street, district, time and weather; beside it, the road's speed limit.
 
 Steering sensitivity and top speed are also on the on-screen panel and under Options, where the
 speedometer can be switched to mph.
 
-Not yet supported: collisions, trailers, bicycles, gamepad.
+Not yet supported: trailers, bicycles, gamepad.
 
 ## Building
 

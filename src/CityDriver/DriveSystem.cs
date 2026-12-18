@@ -5,6 +5,7 @@ using CityDriver.Core;
 using Colossal.Mathematics;
 using Game;
 using Game.Common;
+using Game.Input;
 using Game.Objects;
 using Game.Prefabs;
 using Game.Rendering;
@@ -12,6 +13,7 @@ using Game.SceneFlow;
 using Game.Serialization;
 using Game.Simulation;
 using Game.Tools;
+using Game.UI;
 using Game.Vehicles;
 using Unity.Collections;
 using Unity.Entities;
@@ -24,8 +26,6 @@ namespace CityDriver
     /// <summary>Takes over a car, drives it, and hands it back.</summary>
     public partial class DriveSystem : GameSystemBase, IPreSerialize
     {
-        private const float NearestCarRange = 80f;
-
         private readonly VehicleMotor m_Motor = new VehicleMotor();
         private readonly Fall m_Fall = new Fall();
         private readonly Navigator m_Navigator = new Navigator();
@@ -34,11 +34,21 @@ namespace CityDriver
         private SimulationSystem m_Simulation;
         private float m_PrefabMaxSpeed;
         private float m_Pitch;
-        private ToolSystem m_Tools;
         private CameraUpdateSystem m_Camera;
         private PrefabSystem m_Prefabs;
         private EntityQuery m_Cars;
         private Hud m_Hud;
+        private NameSystem m_Names;
+        private ClimateSystem m_Climate;
+        private TimeSystem m_Time;
+        private float m_NextInfo;
+        private string m_LastStreet;
+        private int m_Signal;
+        private bool m_SignalTurned;
+        private readonly Obstacles m_Obstacles = new Obstacles();
+        private EntityQuery m_Vehicles;
+        private EntityQuery m_Buildings;
+        private float m_NextCrashReport;
 
         private Entity m_Car;
         private Entity m_Released;
@@ -51,6 +61,9 @@ namespace CityDriver
         private float m_NextBumpReport;
         private float m_NextMapRoads;
         private float m_MaxDrift;
+        private float m_MaxRenderOffset;
+        private float m_LastRise;
+        private float m_MaxJitter;
         private float3 m_ReleasePosition;
         private float m_ReleasedAt;
         private int m_ReleaseReports;
@@ -62,14 +75,24 @@ namespace CityDriver
         public float CarSpeed => m_Motor.Speed;
         public float CarPitch => m_Pitch;
         internal Navigator Navigator => m_Navigator;
+        /// <summary>True while the player is choosing a destination.</summary>
+        public bool Picking { get; private set; }
+        /// <summary>The ground under the mouse pointer while picking.</summary>
+        public float3? PickSpot { get; private set; }
+        /// <summary>The car under the mouse pointer while choosing one to drive.</summary>
+        public float3? HoverSpot { get; private set; }
+        private bool m_Choosing;
         public float3 CarSize { get; private set; }
 
         protected override void OnCreate()
         {
             base.OnCreate();
             m_Surface = new RoadSurface(World);
+            m_Names = World.GetOrCreateSystemManaged<NameSystem>();
+            m_Navigator.StreetName = StreetName;
+            m_Climate = World.GetOrCreateSystemManaged<ClimateSystem>();
+            m_Time = World.GetOrCreateSystemManaged<TimeSystem>();
             m_Simulation = World.GetOrCreateSystemManaged<SimulationSystem>();
-            m_Tools = World.GetOrCreateSystemManaged<ToolSystem>();
             m_Camera = World.GetOrCreateSystemManaged<CameraUpdateSystem>();
             m_Prefabs = World.GetOrCreateSystemManaged<PrefabSystem>();
             m_Cars = GetEntityQuery(new EntityQueryDesc
@@ -80,6 +103,17 @@ namespace CityDriver
                     ComponentType.ReadOnly<Deleted>(), ComponentType.ReadOnly<Game.Tools.Temp>(),
                     ComponentType.ReadOnly<CarTrailer>(),
                 },
+            });
+            // For solid mode: trailers count here, though they cannot be driven.
+            m_Vehicles = GetEntityQuery(new EntityQueryDesc
+            {
+                All = new[] { ComponentType.ReadOnly<Car>(), ComponentType.ReadOnly<Transform>() },
+                None = new[] { ComponentType.ReadOnly<Deleted>(), ComponentType.ReadOnly<Game.Tools.Temp>() },
+            });
+            m_Buildings = GetEntityQuery(new EntityQueryDesc
+            {
+                All = new[] { ComponentType.ReadOnly<Game.Buildings.Building>(), ComponentType.ReadOnly<Transform>() },
+                None = new[] { ComponentType.ReadOnly<Deleted>(), ComponentType.ReadOnly<Game.Tools.Temp>() },
             });
             m_Roads = GetEntityQuery(new EntityQueryDesc
             {
@@ -98,10 +132,19 @@ namespace CityDriver
             {
                 var keyboard = Keyboard.current;
                 if (keyboard == null || GameManager.instance.gameMode != GameMode.Game)
+                {
+                    if (m_Hud != null)
+                        m_Hud.InCity = false;
                     return;
+                }
+                Panel().InCity = true;
+                if (keyboard.hKey.wasPressedThisFrame && !keyboard.ctrlKey.isPressed)
+                    Panel().ToggleHelp();
+                if (keyboard.pKey.wasPressedThisFrame && !keyboard.ctrlKey.isPressed && Driving)
+                    Panel().TogglePanel();
 
-                if (keyboard.nKey.wasPressedThisFrame && !keyboard.ctrlKey.isPressed)
-                    Navigate();
+                if (!m_Choosing)
+                    Pick(keyboard);
 
                 // A key combination, to stay clear of other mods' shortcuts.
                 if (keyboard.ctrlKey.isPressed && keyboard.shiftKey.isPressed && keyboard.dKey.wasPressedThisFrame)
@@ -109,7 +152,11 @@ namespace CityDriver
                     if (Driving)
                         Release("key");
                     else
-                        TakeOver();
+                        ToggleChoosing();
+                }
+                else if (m_Choosing)
+                {
+                    ChooseCar(keyboard);
                 }
                 else if (Driving)
                 {
@@ -122,6 +169,7 @@ namespace CityDriver
             {
                 Mod.Log.Error(ex, "Driving failed; handing the car back");
                 Release("error");
+                EndChoosing();
             }
         }
 
@@ -131,7 +179,10 @@ namespace CityDriver
             // The city is being replaced, so the entities are gone: only forget them.
             m_Car = Entity.Null;
             m_Released = Entity.Null;
-            m_Navigator.Clear();
+            StopNavigation();
+            EndChoosing();
+            if (m_Hud != null)
+                m_Hud.InCity = false;
             m_Hud?.Hide();
         }
 
@@ -159,24 +210,95 @@ namespace CityDriver
             Mod.Log.Info("Saved: the driven car was stored as normal traffic and taken back");
         }
 
-        private void TakeOver()
+        /// <summary>Starts or gives up choosing a car: the next click on one takes it over.</summary>
+        private void ToggleChoosing()
         {
-            var car = m_Tools.selected;
-            string how = "selected";
-            if (!CanDrive(car, out string reason))
+            if (Driving)
+                return;
+            bool choose = !m_Choosing;
+            EndPick();
+            EndChoosing();
+            m_Choosing = choose;
+            if (choose)
+                Mod.Log.Info("Choosing a car");
+        }
+
+        private void EndChoosing()
+        {
+            m_Choosing = false;
+            HoverSpot = null;
+            if (m_Hud != null)
+                m_Hud.Hover = null;
+        }
+
+        private void ChooseCar(Keyboard keyboard)
+        {
+            if (keyboard.backspaceKey.wasPressedThisFrame || keyboard.escapeKey.wasPressedThisFrame)
             {
-                if (car != Entity.Null && EntityManager.Exists(car))
-                    Mod.Log.Info($"Selected entity {car} not used: {reason}");
-                car = NearestCar();
-                how = "nearest";
-            }
-            if (car == Entity.Null)
-            {
-                Show("No car nearby. Click a car, then press Ctrl+Shift+D.", 4f);
-                Mod.Log.Info("Take over: no drivable car found");
+                EndChoosing();
                 return;
             }
 
+            var mouse = Mouse.current;
+            var view = m_Camera.activeCamera;
+            if (mouse == null || view == null)
+                return;
+
+            var pointer = mouse.position.ReadValue();
+            bool overUi = InputManager.instance.mouseOverUI || Panel().Covers(pointer);
+            var car = overUi ? Entity.Null : CarAt(view, pointer);
+            Show("Click the car you want to drive. Space pauses traffic. Backspace cancels.", 0.5f);
+
+            string label = null, reason = null;
+            HoverSpot = null;
+            if (car != Entity.Null)
+            {
+                HoverSpot = EntityManager.GetComponentData<Transform>(car).m_Position;
+                var prefab = EntityManager.GetComponentData<PrefabRef>(car).m_Prefab;
+                label = CanDrive(car, out reason)
+                    ? $"Click to drive: {m_Prefabs.GetPrefabName(prefab)}"
+                    : $"Cannot be driven yet: {reason}";
+            }
+            var hud = Panel();
+            hud.Hover = label;
+            hud.HoverPosition = HoverSpot ?? float3.zero;
+
+            if (car != Entity.Null && reason == null && mouse.leftButton.wasPressedThisFrame)
+            {
+                EndChoosing();
+                TakeOver(car);
+            }
+        }
+
+        /// <summary>The car drawn nearest to this point of the screen, if one is close to it.</summary>
+        private Entity CarAt(UnityEngine.Camera view, UnityEngine.Vector2 pointer)
+        {
+            const float Reach = 60f;
+            var best = Entity.Null;
+            float bestDistance = Reach * math.max(0.75f, UnityEngine.Screen.height / 1080f);
+            using var cars = m_Cars.ToEntityArray(Allocator.Temp);
+            foreach (var car in cars)
+            {
+                if (!EntityManager.HasComponent<PrefabRef>(car))
+                    continue;
+                UnityEngine.Vector3 middle = EntityManager.GetComponentData<Transform>(car).m_Position;
+                middle.y += 1f;
+                var screen = view.WorldToViewportPoint(middle);
+                if (screen.z <= 1f)
+                    continue;
+                float distance = UnityEngine.Vector2.Distance(pointer,
+                    new UnityEngine.Vector2(screen.x * UnityEngine.Screen.width, screen.y * UnityEngine.Screen.height));
+                if (distance < bestDistance)
+                {
+                    best = car;
+                    bestDistance = distance;
+                }
+            }
+            return best;
+        }
+
+        private void TakeOver(Entity car)
+        {
             var prefab = EntityManager.GetComponentData<PrefabRef>(car).m_Prefab;
             var data = EntityManager.GetComponentData<CarData>(prefab);
             var geometry = EntityManager.GetComponentData<ObjectGeometryData>(prefab);
@@ -192,7 +314,7 @@ namespace CityDriver
             m_PrefabMaxSpeed = m_Spec.MaxSpeed;
             bool parked = EntityManager.HasComponent<ParkedCar>(car);
             using (var types = EntityManager.GetComponentTypes(car, Allocator.Temp))
-                Mod.Log.Info($"Take over {how} car {car} \"{m_Prefabs.GetPrefabName(prefab)}\" parked={parked} "
+                Mod.Log.Info($"Take over car {car} \"{m_Prefabs.GetPrefabName(prefab)}\" parked={parked} "
                              + $"max={m_Spec.MaxSpeed:F1} accel={m_Spec.Acceleration:F1} brake={m_Spec.Braking:F1} "
                              + $"length={m_Spec.Length:F1} components: "
                              + string.Join(", ", types.ToArray().Select(t => t.GetManagedType()?.Name)));
@@ -204,6 +326,8 @@ namespace CityDriver
             NativeCar.Take(EntityManager, car);
 
             m_Car = car;
+            m_Obstacles.Clear();
+            SetSignal(0);
             m_Released = Entity.Null;
             m_Position = transform.m_Position;
             m_Rotation = transform.m_Rotation;
@@ -215,6 +339,9 @@ namespace CityDriver
             m_Fall.Reset();
             m_Pitch = 0f;
             m_MaxDrift = 0f;
+            m_MaxRenderOffset = 0f;
+            m_LastRise = 0f;
+            m_MaxJitter = 0f;
             m_NextReport = 0f;
         }
 
@@ -232,6 +359,11 @@ namespace CityDriver
             var actual = EntityManager.GetComponentData<Transform>(m_Car).m_Position;
             m_MaxDrift = math.max(m_MaxDrift, math.distance(actual, m_Position));
 
+            // Where the car was actually drawn last frame, compared with where it was put.
+            if (EntityManager.HasComponent<InterpolatedTransform>(m_Car))
+                m_MaxRenderOffset = math.max(m_MaxRenderOffset,
+                    math.distance(EntityManager.GetComponentData<InterpolatedTransform>(m_Car).m_Position, m_Position));
+
             float dt = math.min(UnityEngine.Time.deltaTime, 0.05f);
             float throttle = Axis(keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed,
                 keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed);
@@ -242,10 +374,29 @@ namespace CityDriver
             if (keyboard.rightBracketKey.wasPressedThisFrame)
                 ChangeSteering(Settings.SteeringStep);
 
+            if (keyboard.qKey.wasPressedThisFrame)
+                SetSignal(m_Signal == -1 ? 0 : -1);
+            if (keyboard.eKey.wasPressedThisFrame)
+                SetSignal(m_Signal == 1 ? 0 : 1);
+            // Like a real indicator: off once the wheel has turned that way and come back.
+            if (m_Signal != 0 && m_Motor.Steer * m_Signal > 0.45f)
+                m_SignalTurned = true;
+            else if (m_SignalTurned && math.abs(m_Motor.Steer) < 0.08f)
+                SetSignal(0);
+
+            if (keyboard.gKey.wasPressedThisFrame)
+                ToggleSolid();
             if (keyboard.cKey.wasPressedThisFrame)
                 NextView();
             if (keyboard.rKey.wasPressedThisFrame)
                 Recover();
+
+            // While a destination is chosen the same keys move the map, so the car brakes to a stop by itself.
+            if (Picking)
+            {
+                steer = 0f;
+                throttle = m_Motor.Speed > 1f ? -1f : m_Motor.Speed < -1f ? 1f : 0f;
+            }
 
             // Wheels in the air can neither push nor steer.
             if (m_Fall.Airborne)
@@ -253,6 +404,7 @@ namespace CityDriver
 
             m_Spec.MaxSpeed = TopSpeed();
             m_Motor.Sensitivity = Mod.Settings.SteeringSensitivity / 100f;
+            float yawBefore = m_Yaw;
             m_Yaw += m_Motor.Step(m_Spec, throttle, steer, dt);
             var forward = new float3(math.sin(m_Yaw), 0f, math.cos(m_Yaw));
             var next = m_Position + forward * (m_Motor.Speed * dt);
@@ -264,6 +416,15 @@ namespace CityDriver
                 m_Motor.Reset(0f);
                 next = m_Position;
                 ground = m_Position.y;
+            }
+
+            if (Mod.Settings.Solid && Blocked(next, onRoad, yawBefore))
+            {
+                m_Yaw = yawBefore;
+                next = m_Position;
+                ground = m_Position.y;
+                forward = new float3(math.sin(m_Yaw), 0f, math.cos(m_Yaw));
+                m_Motor.Bounce(0.25f);
             }
 
             float reach = 0.3f + math.abs(m_Motor.Speed) * dt * 0.6f;
@@ -299,22 +460,36 @@ namespace CityDriver
             var rotation = quaternion.Euler(-m_Pitch, m_Yaw, 0f);
             var velocity = new float3(math.sin(m_Yaw), 0f, math.cos(m_Yaw)) * m_Motor.Speed;
 
+            // A sudden change in how fast the car rises or sinks is what is seen as a hop.
+            float rise = next.y - m_Position.y;
+            m_MaxJitter = math.max(m_MaxJitter, math.abs(rise - m_LastRise));
+            m_LastRise = rise;
+
             m_Position = next;
             m_Rotation = rotation;
             NativeCar.Exclude(EntityManager, m_Car);
             NativeCar.WritePose(EntityManager, m_Car, m_Position, m_Rotation, velocity);
+            NativeCar.Signal(EntityManager, m_Car, m_Signal);
 
-            m_Navigator.Update(EntityManager, m_Roads, m_Position, UnityEngine.Time.realtimeSinceStartup);
+            m_Navigator.Update(EntityManager, m_Roads, m_Position, m_Yaw, UnityEngine.Time.realtimeSinceStartup);
             var hud = Panel();
             hud.Driving = true;
             hud.SpeedKmh = math.abs(m_Motor.Speed) * 3.6f;
             hud.Gear = m_Motor.Speed < -0.1f ? "R" : m_Motor.Speed > 0.1f || throttle != 0f ? "D" : "P";
-            hud.Navigation = m_Navigator.Status;
+            hud.Navigation = m_Navigator.Guidance;
             hud.CarPosition = m_Position;
             hud.CarYaw = m_Yaw;
+            hud.Steer = m_Motor.Steer;
+            hud.Signal = m_Signal;
+            hud.Turns = m_Navigator.Active ? m_Navigator.Turns : null;
             hud.Route = m_Navigator.Active ? m_Navigator.Points : null;
             hud.Destination = m_Navigator.Active ? m_Navigator.Destination : (float3?)null;
             hud.MapMetres = 180f + math.abs(m_Motor.Speed) * 4f;
+            if (UnityEngine.Time.realtimeSinceStartup >= m_NextInfo)
+            {
+                m_NextInfo = UnityEngine.Time.realtimeSinceStartup + 0.5f;
+                hud.Info = ReadInfo();
+            }
             if (UnityEngine.Time.realtimeSinceStartup >= m_NextMapRoads)
             {
                 m_NextMapRoads = UnityEngine.Time.realtimeSinceStartup + 1f;
@@ -326,8 +501,11 @@ namespace CityDriver
                 m_NextReport = UnityEngine.Time.realtimeSinceStartup + 2f;
                 Mod.Log.Info($"Driving: pos={m_Position} speed={m_Motor.Speed:F1} onRoad={onRoad} "
                              + $"airborne={m_Fall.Airborne} drift={m_MaxDrift:F3} "
+                             + $"rendered={m_MaxRenderOffset:F3} jitter={m_MaxJitter:F3} "
                              + $"steering={Mod.Settings.SteeringSensitivity} top={Mod.Settings.TopSpeedKmh}");
                 m_MaxDrift = 0f;
+                m_MaxRenderOffset = 0f;
+                m_MaxJitter = 0f;
             }
         }
 
@@ -354,12 +532,136 @@ namespace CityDriver
             }
         }
 
+        /// <summary>Street, district, speed limit, time and weather at the car.</summary>
+        private DriveInfo ReadInfo()
+        {
+            float temperature = m_Climate.temperature;
+            var info = new DriveInfo
+            {
+                Time = m_Time.GetCurrentDateTime(),
+                Celsius = temperature,
+                Weather = m_Climate.isSnowing ? "Snow" : m_Climate.isRaining ? "Rain" : "Dry",
+            };
+
+            var road = Entity.Null;
+            float best = 30f;
+            using (var roads = m_Roads.ToEntityArray(Allocator.Temp))
+            {
+                foreach (var candidate in roads)
+                {
+                    var curve = EntityManager.GetComponentData<Game.Net.Curve>(candidate).m_Bezier;
+                    float distance = MathUtils.Distance(curve.xz, m_Position.xz, out float t);
+                    // Height counts, to tell a bridge from the road under it.
+                    distance += math.abs(MathUtils.Position(curve, t).y - m_Position.y) * 2f;
+                    if (distance < best)
+                    {
+                        best = distance;
+                        road = candidate;
+                    }
+                }
+            }
+            if (road == Entity.Null)
+                return info;
+
+            info.Street = StreetName(road);
+            if (EntityManager.HasComponent<Game.Areas.CurrentDistrict>(road))
+            {
+                var district = EntityManager.GetComponentData<Game.Areas.CurrentDistrict>(road).m_District;
+                if (district != Entity.Null && EntityManager.Exists(district))
+                    info.District = m_Names.GetRenderedLabelName(district);
+            }
+
+            // The limit of the nearest driving lane of this road.
+            float nearest = float.MaxValue, limit = 0f;
+            if (EntityManager.HasBuffer<Game.Net.SubLane>(road))
+            {
+                foreach (var sub in EntityManager.GetBuffer<Game.Net.SubLane>(road, true))
+                {
+                    var lane = sub.m_SubLane;
+                    if (!EntityManager.HasComponent<Game.Net.CarLane>(lane) || !EntityManager.HasComponent<Game.Net.Curve>(lane))
+                        continue;
+                    float distance = MathUtils.Distance(EntityManager.GetComponentData<Game.Net.Curve>(lane).m_Bezier.xz,
+                        m_Position.xz, out _);
+                    if (distance < nearest)
+                    {
+                        nearest = distance;
+                        limit = EntityManager.GetComponentData<Game.Net.CarLane>(lane).m_SpeedLimit;
+                    }
+                }
+            }
+            info.LimitKmh = limit * 3.6f;
+
+            if (info.Street != m_LastStreet)
+            {
+                m_LastStreet = info.Street;
+                Mod.Log.Info($"Now on \"{info.Street}\" district=\"{info.District}\" laneLimit={limit:F2} shown={info.LimitKmh:F0} km/h "
+                             + $"temperature={temperature:F1} weather={info.Weather} time={info.Time:HH:mm}");
+            }
+            return info;
+        }
+
+        private string StreetName(Entity road)
+        {
+            if (!EntityManager.HasComponent<Game.Net.Aggregated>(road))
+                return null;
+            var street = EntityManager.GetComponentData<Game.Net.Aggregated>(road).m_Aggregate;
+            if (street == Entity.Null || !EntityManager.Exists(street))
+                return null;
+            var name = m_Names.GetRenderedLabelName(street);
+            return string.IsNullOrEmpty(name) ? null : name;
+        }
+
         private float TopSpeed() => math.min(m_PrefabMaxSpeed, Mod.Settings.TopSpeedKmh / 3.6f);
+
+        /// <summary>
+        /// Whether moving there would push the car further into something. Moving out of an overlap is always
+        /// allowed, so that traffic driving into the car cannot trap it.
+        /// </summary>
+        private bool Blocked(float3 next, bool onRoad, float yawBefore)
+        {
+            float now = UnityEngine.Time.realtimeSinceStartup;
+            m_Obstacles.Collect(EntityManager, m_Vehicles, m_Buildings, m_Car, m_Position, now);
+            float halfWidth = math.max(0.4f, CarSize.x / 2f - 0.15f), halfLength = math.max(0.8f, CarSize.z / 2f - 0.15f);
+            var here = new Box(m_Position.x, m_Position.z, yawBefore, halfWidth, halfLength);
+            var there = new Box(next.x, next.z, m_Yaw, halfWidth, halfLength);
+            float after = m_Obstacles.Depth(there, m_Position.y, onRoad, out var hit);
+            if (after <= 0f || after <= m_Obstacles.Depth(here, m_Position.y, onRoad, out _) + 0.001f)
+                return false;
+
+            if (math.abs(m_Motor.Speed) > 3f && now >= m_NextCrashReport)
+            {
+                m_NextCrashReport = now + 1f;
+                Show("Crash!", 1.5f);
+                var prefab = EntityManager.GetComponentData<PrefabRef>(hit).m_Prefab;
+                Mod.Log.Info($"Crash at {m_Motor.Speed:F1} m/s into {hit} \"{m_Prefabs.GetPrefabName(prefab)}\" at {m_Position}");
+            }
+            return true;
+        }
+
+        private void ToggleSolid()
+        {
+            var settings = Mod.Settings;
+            settings.Solid = !settings.Solid;
+            settings.ApplyAndSave();
+            m_Obstacles.Clear();
+            Show(settings.Solid ? "Solid mode: you can crash" : "Ghost mode: you pass through everything", 3f);
+            Mod.Log.Info($"Solid mode: {settings.Solid}");
+        }
+
+        private void SetSignal(int signal)
+        {
+            m_Signal = signal;
+            m_SignalTurned = false;
+        }
 
         private void NextView()
         {
+            var order = new[]
+            {
+                CameraView.InCar, CameraView.Hood, CameraView.Close, CameraView.Near, CameraView.Far, CameraView.Top,
+            };
             var settings = Mod.Settings;
-            settings.CameraView = (settings.CameraView + 1) % 4;
+            settings.CameraView = (int)order[(Array.IndexOf(order, (CameraView)settings.CameraView) + 1) % order.Length];
             settings.ApplyAndSave();
         }
 
@@ -416,21 +718,62 @@ namespace CityDriver
             settings.ApplyAndSave();
         }
 
-        /// <summary>Sets the destination to the spot on the ground under the mouse pointer.</summary>
-        private void Navigate()
+        /// <summary>
+        /// N starts choosing: a marker follows the mouse pointer until a click (or N) sets the destination
+        /// there, or Backspace or Escape gives up.
+        /// </summary>
+        private void Pick(Keyboard keyboard)
         {
-            var mouse = Mouse.current;
-            var view = m_Camera.activeCamera;
-            if (mouse == null || view == null || !TryPick(view.ScreenPointToRay(mouse.position.ReadValue()), out var spot))
+            bool n = keyboard.nKey.wasPressedThisFrame && !keyboard.ctrlKey.isPressed;
+            if (!Picking)
             {
-                Mod.Log.Info("Navigation: no ground under the mouse pointer");
-                Show("Point the mouse at the ground, then press N.", 4f);
+                if (n)
+                {
+                    Picking = true;
+                    PickSpot = null;
+                    Panel().Picking = true;
+                    Mod.Log.Info($"Navigation: choosing a destination, driving={Driving}");
+                }
                 return;
             }
 
-            m_Navigator.SetDestination(spot);
-            Mod.Log.Info($"Navigation: destination {spot}, driving={Driving}");
-            Show(Driving ? "Destination set" : "Destination set. Take a car with Ctrl+Shift+D.", 4f);
+            if (keyboard.backspaceKey.wasPressedThisFrame || keyboard.escapeKey.wasPressedThisFrame)
+            {
+                EndPick();
+                Show("No destination set", 2f);
+                return;
+            }
+
+            var mouse = Mouse.current;
+            var view = m_Camera.activeCamera;
+            if (mouse == null || view == null)
+                return;
+
+            var pointer = mouse.position.ReadValue();
+            // Over a button or a menu there is no spot, so that a click there does only what the button does.
+            bool overUi = InputManager.instance.mouseOverUI || Panel().Covers(pointer);
+            PickSpot = !overUi && TryPick(view.ScreenPointToRay(pointer), out var spot) ? spot : (float3?)null;
+            string distance = PickSpot.HasValue && Driving
+                ? $" {math.distance(PickSpot.Value.xz, m_Position.xz):F0} m away."
+                : "";
+            Show($"Click to set the destination.{distance}{(Driving ? " WASD or right-drag moves the map." : "")} Backspace cancels.", 0.5f);
+
+            if (PickSpot.HasValue && (n || mouse.leftButton.wasPressedThisFrame))
+            {
+                var destination = PickSpot.Value;
+                m_Navigator.SetDestination(destination);
+                Mod.Log.Info($"Navigation: destination {destination}, driving={Driving}");
+                EndPick();
+                Show(Driving ? "Destination set" : "Destination set. Take a car with Ctrl+Shift+D.", 4f);
+            }
+        }
+
+        private void EndPick()
+        {
+            Picking = false;
+            PickSpot = null;
+            if (m_Hud != null)
+                m_Hud.Picking = false;
         }
 
         /// <summary>Follows the ray from the camera until it goes below the terrain.</summary>
@@ -451,7 +794,11 @@ namespace CityDriver
             return false;
         }
 
-        private void StopNavigation() => m_Navigator.Clear();
+        private void StopNavigation()
+        {
+            EndPick();
+            m_Navigator.Clear();
+        }
 
         private void Release(string why)
         {
@@ -463,6 +810,7 @@ namespace CityDriver
             if (!EntityManager.Exists(car) || EntityManager.HasComponent<Deleted>(car))
                 return;
 
+            NativeCar.Signal(EntityManager, car, 0);
             NativeCar.HandBack(EntityManager, car, math.max(0f, m_Motor.Speed));
             Mod.Log.Info($"Released car {car} ({why}) at {m_Position} speed={m_Motor.Speed:F1}");
             m_Released = car;
@@ -524,28 +872,6 @@ namespace CityDriver
             return reason == null;
         }
 
-        private Entity NearestCar()
-        {
-            var controller = m_Camera.activeCameraController;
-            if (controller == null)
-                return Entity.Null;
-
-            float3 origin = controller.pivot;
-            var best = Entity.Null;
-            float bestDistance = NearestCarRange;
-            using var cars = m_Cars.ToEntityArray(Allocator.Temp);
-            foreach (var car in cars)
-            {
-                float distance = math.distance(EntityManager.GetComponentData<Transform>(car).m_Position.xz, origin.xz);
-                if (distance < bestDistance && CanDrive(car, out _))
-                {
-                    best = car;
-                    bestDistance = distance;
-                }
-            }
-            return best;
-        }
-
         private void Show(string text, float seconds) => Panel().Show(text, seconds);
 
         private Hud Panel()
@@ -554,8 +880,10 @@ namespace CityDriver
             {
                 m_Hud = new UnityEngine.GameObject("CityDriver.Hud").AddComponent<Hud>();
                 m_Hud.StopClicked = StopNavigation;
+                m_Hud.ChooseClicked = ToggleChoosing;
                 m_Hud.ViewClicked = NextView;
                 m_Hud.RecoverClicked = Recover;
+                m_Hud.SolidClicked = ToggleSolid;
             }
             return m_Hud;
         }

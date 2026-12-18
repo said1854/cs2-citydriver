@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Draft. Run ModPublisher from the repository root, so that the paths below resolve. -->
+<Publish>
+	<!-- Empty for the first upload. Put the returned ID here for later versions. -->
+	<ModId Value="" />
+	<DisplayName Value="CityDriver" />
+	<ShortDescription Value="Drive the cars of your own city: pick any car on the road, take the wheel and explore, with a minimap, navigation and six camera views." />
+	<LongDescription>
+# Drive the city you built
+
+Click **Drive a car**, then click any car in your city and take the wheel. You drive a real car from your traffic, and when you leave it, the game takes it back.
+
+## Features
+
+- Drive cars, vans and trucks, whether moving or parked
+- Six camera views, from the driver's seat to high overhead, plus free look with the right mouse button
+- Speedometer in km/h or mph, with the road's speed limit
+- Street, district, time of day and weather while you drive
+- Round minimap with the roads around you
+- Navigation: press **N**, click a place on the map, and follow the route on the minimap and the arrow signs floating over each turn
+- Adjustable steering sensitivity and top speed
+- Back to the road with one key if you get stuck
+- Ghost mode (default) or solid mode, where you crash into vehicles and buildings
+
+## Controls
+
+- **Ctrl+Shift+D** - choose a car to drive, or leave the one you are in
+- **W / S** - accelerate, brake and reverse
+- **A / D** - steer
+- **[ / ]** - steering sensitivity
+- **Q / E** - turn signals
+- **G** - ghost or solid mode
+- **H** - help; **P** - hide the side panel
+- **C** - next camera view
+- **Right mouse (hold)** - look around
+- **R** - back to the nearest road
+- **N** - choose a destination, then click to set it (WASD or right-drag moves the map)
+
+## Not yet supported
+
+Trailers, bicycles and gamepads. Trees and street furniture are not solid, and traffic does not steer around you.
+
+## Privacy
+
+The mod has no network or file access of its own, starts no programs and collects nothing. It saves its options through the game's own settings and writes a log to the game's log folder.
+
+## Credits
+
+Parts of the car takeover, chase camera and route overlay code are adapted from Drive the City II by michelbr84, used under the MIT License. Copyright (c) 2026 michelbr84. The full license text is in NOTICE.md, included with the mod.
+
+This is an unofficial fan project, not affiliated with Paradox Interactive or Colossal Order.
+	</LongDescription>
+	<Thumbnail Value="publish/Thumbnail.png" />
+	<Screenshot Value="publish/screenshot-1.jpg" />
+	<Screenshot Value="publish/screenshot-2.jpg" />
+	<Tag Value="" />
+	<ForumLink Value="" />
+	<ModVersion Value="0.1.2" />
+	<GameVersion Value="1.7.*" />
+	<Dependency Id="" />
+	<RequiredDLC Value="" />
+	<ChangeLog Value="First release." />
+	<!-- Add the GitHub link here once the repository is public. -->
+	<ExternalLink Type="" Url="" />
+</Publish>

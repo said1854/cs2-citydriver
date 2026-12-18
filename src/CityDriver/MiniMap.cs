@@ -33,6 +33,9 @@ namespace CityDriver
         /// <summary>Road centre lines near the car, as pairs of points (x east, z north).</summary>
         public readonly List<float4> Roads = new List<float4>();
 
+        /// <summary>Where the map is drawn, in screen pixels from the top left.</summary>
+        public static Rect Area(float scale) => new Rect(20f * scale, 90f * scale, 250f * scale, 250f * scale);
+
         public void Draw(float3 car, float yaw, float metres, IReadOnlyList<float3> route, float3? destination)
         {
             if (Event.current.type != EventType.Repaint)
@@ -51,8 +54,8 @@ namespace CityDriver
             }
 
             float scale = math.max(0.75f, Screen.height / 1080f);
-            float size = 250f * scale;
-            var area = new Rect(20f * scale, 90f * scale, size, size);
+            var area = Area(scale);
+            float size = area.width;
             GUI.DrawTexture(area, m_Texture);
 
             if (m_North == null)

@@ -28,16 +28,29 @@ namespace CityDriver
 
         public bool Miles { get; set; }
 
+        /// <summary>Off (ghost mode) by default.</summary>
+        public bool Solid { get; set; }
+
         /// <summary>Last used camera view; changed while driving, so not listed under Options.</summary>
         [SettingsUIHidden]
         public int CameraView { get; set; }
+
+        /// <summary>The help window opens by itself until it has been closed once.</summary>
+        [SettingsUIHidden]
+        public bool HelpSeen { get; set; }
+
+        [SettingsUIHidden]
+        public bool HidePanel { get; set; }
 
         public override void SetDefaults()
         {
             SteeringSensitivity = 80;
             TopSpeedKmh = 140;
             Miles = false;
-            CameraView = 0;
+            Solid = false;
+            HelpSeen = false;
+            HidePanel = false;
+            CameraView = (int)CityDriver.CameraView.Close;
         }
 
         public void Register(IMod mod)
@@ -65,6 +78,8 @@ namespace CityDriver
                     { m_Settings.GetOptionDescLocaleID(nameof(TopSpeedKmh)), "Highest speed of the car you drive." },
                     { m_Settings.GetOptionLabelLocaleID(nameof(Miles)), "Speedometer in mph" },
                     { m_Settings.GetOptionDescLocaleID(nameof(Miles)), "Show miles per hour instead of km/h." },
+                    { m_Settings.GetOptionLabelLocaleID(nameof(Solid)), "Solid mode" },
+                    { m_Settings.GetOptionDescLocaleID(nameof(Solid)), "Crash into vehicles and buildings. Off: pass through everything." },
                 };
             }
 

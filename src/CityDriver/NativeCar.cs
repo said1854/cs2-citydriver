@@ -64,6 +64,8 @@ namespace CityDriver
             }
             if (em.HasComponent<TripSource>(car))
                 em.RemoveComponent<TripSource>(car);
+            if (em.HasComponent<Moving>(car))
+                Add<Game.Rendering.Swaying>(em, car);
         }
 
         public static void Exclude(EntityManager em, Entity car)
@@ -73,6 +75,10 @@ namespace CityDriver
                 em.SetComponentData(car, excluded);
             else
                 em.AddComponentData(car, excluded);
+            // The game's suspension effect is worked out for cars it moves itself; on a car moved by hand it
+            // makes the body hop. HandBack puts it back.
+            if (em.HasComponent<Game.Rendering.Swaying>(car))
+                em.RemoveComponent<Game.Rendering.Swaying>(car);
         }
 
         /// <summary>Writes the pose to every place the renderer reads it from.</summary>
@@ -91,6 +97,23 @@ namespace CityDriver
                 frame.m_Position = position;
                 frame.m_Rotation = rotation;
                 frame.m_Velocity = float3.zero;
+                frames[i] = frame;
+            }
+        }
+
+        /// <summary>Lights the car's own indicators: -1 left, 1 right, 0 off.</summary>
+        public static void Signal(EntityManager em, Entity car, int signal)
+        {
+            if (!em.HasBuffer<TransformFrame>(car))
+                return;
+
+            var frames = em.GetBuffer<TransformFrame>(car);
+            for (int i = 0; i < frames.Length; i++)
+            {
+                var frame = frames[i];
+                frame.m_Flags &= ~(TransformFlags.TurningLeft | TransformFlags.TurningRight);
+                if (signal != 0)
+                    frame.m_Flags |= signal < 0 ? TransformFlags.TurningLeft : TransformFlags.TurningRight;
                 frames[i] = frame;
             }
         }

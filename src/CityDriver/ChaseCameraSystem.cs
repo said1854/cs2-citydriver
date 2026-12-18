@@ -13,6 +13,9 @@ namespace CityDriver
         Far,
         Hood,
         Top,
+        // Added later; the numbers are saved in the settings, so new views go at the end.
+        Close,
+        InCar,
     }
 
     /// <summary>
@@ -35,6 +38,9 @@ namespace CityDriver
         private float m_SavedNear;
         private float m_Yaw;
         private float2 m_Look;
+        private float m_Overhead = 350f;
+        /// <summary>How far the map has been moved from the car while choosing a destination.</summary>
+        private Vector3 m_Pan;
 
         protected override void OnCreate()
         {
@@ -70,19 +76,44 @@ namespace CityDriver
             Vector3 angles;
             float fov = 60f;
 
-            if (view == CameraView.Hood)
+            if (!m_Drive.Picking)
+                m_Pan = Vector3.zero;
+
+            var body = Quaternion.Euler(-math.degrees(m_Drive.CarPitch), carYaw, 0f);
+
+            if (m_Drive.Picking)
+            {
+                // High above the car, to choose a destination far away. The wheel zooms.
+                float wheel = Mouse.current?.scroll.ReadValue().y ?? 0f;
+                if (wheel != 0f)
+                    m_Overhead = math.clamp(m_Overhead * (wheel > 0f ? 0.8f : 1.25f), 100f, 2000f);
+                Pan(dt, fov);
+                angles = new Vector3(80f, m_Yaw, 0f);
+                position = car + m_Pan - Quaternion.Euler(angles) * Vector3.forward * m_Overhead;
+            }
+            else if (view == CameraView.InCar)
+            {
+                // At windscreen height just ahead of the car: the game's cars have no interiors, and a camera
+                // inside one shows the body and wheels from the wrong side.
+                position = car + body * new Vector3(-size.x * 0.15f, math.clamp(size.y * 0.7f, 1.25f, 2.3f),
+                    size.z * 0.5f + 0.2f);
+                angles = new Vector3(-math.degrees(m_Drive.CarPitch) + 4f + m_Look.y, carYaw + m_Look.x, 0f);
+                fov = 72f;
+            }
+            else if (view == CameraView.Hood)
             {
                 // Fixed to the car, so that bumps and slopes are felt.
-                var body = Quaternion.Euler(-math.degrees(m_Drive.CarPitch), carYaw, 0f);
                 position = car + body * new Vector3(0f, size.y * 0.75f + 0.35f, size.z * 0.2f);
                 angles = new Vector3(-math.degrees(m_Drive.CarPitch) + 3f + m_Look.y, carYaw + m_Look.x, 0f);
                 fov = 70f;
             }
             else
             {
-                float pitch = view == CameraView.Top ? 75f : view == CameraView.Far ? 18f : 13f;
+                float pitch = view == CameraView.Top ? 75f : view == CameraView.Far ? 18f
+                    : view == CameraView.Close ? 11f : 13f;
                 float distance = view == CameraView.Top ? 45f
                     : view == CameraView.Far ? size.z * 2f + 9f + speedPull
+                    : view == CameraView.Close ? size.z * 0.6f + 2.5f + speedPull * 0.4f
                     : size.z + 4f + speedPull;
                 angles = new Vector3(math.clamp(pitch + m_Look.y, -5f, 85f), m_Yaw + m_Look.x, 0f);
                 position = car + Vector3.up * (size.y * 0.8f) - Quaternion.Euler(angles) * Vector3.forward * distance;
@@ -101,6 +132,31 @@ namespace CityDriver
         {
             Release();
             base.OnDestroy();
+        }
+
+        /// <summary>WASD or the arrow keys move the map, as does dragging with the right mouse button.</summary>
+        private void Pan(float dt, float fov)
+        {
+            var flat = Quaternion.Euler(0f, m_Yaw, 0f);
+            var keyboard = Keyboard.current;
+            if (keyboard != null)
+            {
+                float ahead = (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed ? 1f : 0f)
+                              - (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed ? 1f : 0f);
+                float across = (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed ? 1f : 0f)
+                               - (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed ? 1f : 0f);
+                // Faster from higher up, so that it crosses the screen in about the same time.
+                m_Pan += flat * new Vector3(across, 0f, ahead) * (m_Overhead * dt);
+            }
+
+            var mouse = Mouse.current;
+            if (mouse != null && mouse.rightButton.isPressed)
+            {
+                // The ground follows the pointer.
+                var delta = mouse.delta.ReadValue();
+                float metres = 2f * m_Overhead * math.tan(math.radians(fov) / 2f) / Screen.height;
+                m_Pan -= flat * new Vector3(delta.x, 0f, delta.y) * metres;
+            }
         }
 
         /// <summary>Holding the right mouse button looks around; letting go swings back.</summary>

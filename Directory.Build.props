@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <!-- The build takes nothing from Git: the .NET tooling cannot read SHA-256 repositories, and no
+         repository details belong in the published DLL. -->
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <EnableSourceLink>false</EnableSourceLink>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+</Project>
