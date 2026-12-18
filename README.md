@@ -3,7 +3,7 @@
 **You planned every street. Now drive them.** A mod for Cities: Skylines II that lets you take the wheel of any
 car in your own city, with turn-by-turn navigation, a minimap and six camera views.
 
-**[Get it on Paradox Mods](https://mods.paradoxplaza.com/mods/172768/Any)** · for game version 1.7
+**[Get it on Paradox Mods](https://mods.paradoxplaza.com/mods/172768/Windows)** · for game version 1.7
 
 ![Driving a taxi with navigation signs, the minimap, speedometer and speed limit](publish/screenshot-1.jpg)
 
