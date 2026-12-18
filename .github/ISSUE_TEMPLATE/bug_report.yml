@@ -1,0 +1,48 @@
+name: Bug report
+description: Something in CityDriver does not work as it should
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Describe the problem, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Clicked "Drive a car" and picked a truck
+        2. Pressed N and clicked across the river
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: game-version
+    attributes:
+      label: Game version
+      placeholder: "1.7.x"
+    validations:
+      required: true
+  - type: input
+    id: mod-version
+    attributes:
+      label: CityDriver version
+      placeholder: "0.1.2"
+    validations:
+      required: true
+  - type: textarea
+    id: other-mods
+    attributes:
+      label: Other mods enabled
+      description: List them, or write "none".
+  - type: textarea
+    id: log
+    attributes:
+      label: Log file and screenshots
+      description: >-
+        Drag in CityDriver.log from
+        %USERPROFILE%\AppData\LocalLow\Colossal Order\Cities Skylines II\Logs.
+        Issues are public and logs can contain your Windows user name, so check the file first.
